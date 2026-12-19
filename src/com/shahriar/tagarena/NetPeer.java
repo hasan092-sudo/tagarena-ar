@@ -76,15 +76,80 @@ public final class NetPeer {
       if(!connected)cb.onError("Could not reach signaling relay. Check internet, or use MANUAL INVITE CODE (works with no server at all).");
     }}).start();
   }
+  public interface TopicCb{void onTopicMessage(String topic,String payload);}
+  public interface PayloadSupplier{String get();}
+  private Socket publicMqtt; private volatile boolean publicRun=false;
+  /** Ephemeral public-lobby session: subscribes to one public topic and optionally
+   *  republishes a non-retained announcement. Reconnects while active; stopPublic() ends it.
+   *  Used only for Auto Public matchmaking — announcements expire, nothing is stored. */
+  public void mqttPublic(final String topic,final PayloadSupplier supplier,final long republishMs,final TopicCb tcb){
+    stopPublic();publicRun=true;
+    new Thread(new Runnable(){public void run(){
+      String[] brokers={"broker.hivemq.com","broker.emqx.io","test.mosquitto.org"};
+      int attempt=0;
+      while(publicRun){
+        boolean anyBroker=false;
+        for(String host:brokers){
+          if(!publicRun)return;
+          try{
+            cb.onStatus("Connecting to public lobby relay (announcements expire, nothing stored)...");
+            publicMqtt=new Socket();publicMqtt.connect(new InetSocketAddress(host,1883),6000);
+            publicMqtt.setSoTimeout(10000);
+            final OutputStream out=publicMqtt.getOutputStream();InputStream in=publicMqtt.getInputStream();
+            String cid="tagarena-pub-"+Math.abs(new Random().nextInt(999999999));
+            out.write(mqttPacket(0x10,concat(mqttString("MQTT"),new byte[]{4,2,0,60},mqttString(cid))));out.flush();
+            int[] pkt=readMqtt(in);if(pkt==null||pkt[0]!=2)throw new IOException("relay refused connection");
+            out.write(mqttPacket(0x82,concat(new byte[]{0,1},mqttString(topic),new byte[]{0})));out.flush();
+            readMqtt(in); // suback
+            anyBroker=true;attempt=0;
+            final Socket sessionSock=publicMqtt;
+            Thread pub=new Thread(new Runnable(){public void run(){
+              while(publicRun&&publicMqtt==sessionSock&&!sessionSock.isClosed()){
+                try{
+                  String payload=supplier==null?null:supplier.get();
+                  if(payload!=null)out.write(mqttPacket(0x30,concat(mqttString(topic),
+                    payload.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+                  else out.write(new byte[]{(byte)0xC0,0}); // PINGREQ keepalive
+                  out.flush();
+                  Thread.sleep(payload!=null?Math.max(1000L,republishMs):20000L);
+                }catch(Exception e){return;}
+              }}});
+            pub.setDaemon(true);pub.start();
+            publicMqtt.setSoTimeout(0);
+            while(publicRun&&publicMqtt==sessionSock){
+              Object[] m=readMqttMsg(in);if(m==null)break;
+              if(m[1]!=null&&m[2]!=null)tcb.onTopicMessage((String)m[2],(String)m[1]);
+            }
+            try{sessionSock.close();}catch(Exception ignored){}
+            if(!publicRun)return;
+            cb.onStatus("Public lobby relay disconnected — reconnecting...");
+          }catch(Exception e){
+            if(!publicRun)return;
+            cb.onStatus("Public relay "+host+" failed ("+e.getMessage()+"), trying next...");
+          }
+        }
+        if(!publicRun)return;
+        attempt++;
+        if(!anyBroker&&attempt>=2){
+          cb.onError("Could not reach the public lobby relay. Check internet, tap SEARCH AGAIN, or use ONLINE FAR / MANUAL INVITE.");
+          // keep retrying slowly in background until user cancels
+        }
+        try{Thread.sleep(Math.min(15000L,3000L*attempt));}catch(Exception e){return;}
+      }
+    }}).start();
+  }
+  public void stopPublic(){publicRun=false;try{if(publicMqtt!=null)publicMqtt.close();}catch(Exception e){}publicMqtt=null;}
+  public boolean isPublicRunning(){return publicRun;}
   private int[] readMqtt(InputStream in)throws Exception{Object[] m=readMqttMsg(in);return m==null?null:new int[]{(Integer)m[0]};}
   private Object[] readMqttMsg(InputStream in)throws Exception{
     int type=in.read();if(type<0)return null;int mult=1,len=0,b;
     do{b=in.read();if(b<0)return null;len+=(b&127)*mult;mult*=128;}while((b&128)!=0);
     byte[] body=new byte[len];int got=0;while(got<len){int r=in.read(body,got,len-got);if(r<0)return null;got+=r;}
-    String payload=null;
+    String payload=null,topic=null;
     if((type&0xF0)==0x30&&len>2){int tl=((body[0]&0xff)<<8)|(body[1]&0xff);
-      if(2+tl<=len)payload=new String(body,2+tl,len-2-tl,java.nio.charset.StandardCharsets.UTF_8);}
-    return new Object[]{type>>4,payload};}
+      if(2+tl<=len){topic=new String(body,2,tl,java.nio.charset.StandardCharsets.UTF_8);
+        payload=new String(body,2+tl,len-2-tl,java.nio.charset.StandardCharsets.UTF_8);}}
+    return new Object[]{type>>4,payload,topic};}
   public void stopMqtt(){mqttRun=false;try{if(mqtt!=null)mqtt.close();}catch(Exception e){}}
 
   // ---- LAN discovery ----
@@ -134,6 +199,6 @@ public final class NetPeer {
   private void sendRaw(String msg){if(sock==null||peerAddr==null)return;
     try{byte[] d=msg.getBytes(java.nio.charset.StandardCharsets.UTF_8);
       sock.send(new DatagramPacket(d,d.length,peerAddr,peerPort));}catch(Exception e){}}
-  public void close(){running=false;connected=false;stopMqtt();
+  public void close(){running=false;connected=false;stopMqtt();stopPublic();
     try{if(sock!=null)sock.close();}catch(Exception e){}sock=null;peerAddr=null;}
 }

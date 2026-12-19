@@ -73,5 +73,79 @@ public final class GameLogic {
   public static String killstreakReward(int streak){ // "" none
     if(streak==3)return "UAV"; if(streak==5)return "SHIELD"; if(streak==7)return "MISSILE_RAIN"; return "";}
   public static float perkReloadFactor(String perk){return "fast_reload".equals(perk)?0.7f:1f;}
+
+  // ---------- Effects lifecycle (v1.1 shake/vibration regression fix) ----------
+  /** Single owner for shake/heartbeat/vibration state. Anything that is not active,
+   *  unpaused gameplay must call stopAll() so no effect can leak into menus/results. */
+  public static final class EffectsState{
+    public float trauma=0f,recoil=0f,lowHpPulse=0f;
+    public long heartbeatAt=0L;
+    public boolean vibrationActive=false;
+    public String lastStopReason="";
+    public void addTrauma(float amount){trauma=clamp(trauma+Math.max(0f,amount),0f,1f);}
+    public void tick(float dt,boolean activeGameplay){
+      if(!activeGameplay){stopAll("inactive");return;}
+      trauma=Math.max(0f,trauma-Math.max(0f,dt)*1.8f);
+      recoil=Math.max(0f,recoil-Math.max(0f,dt)*6f);
+      if(trauma<0.001f)trauma=0f;
+      if(recoil<0.001f)recoil=0f;
+    }
+    public void stopAll(String reason){
+      trauma=0f;recoil=0f;lowHpPulse=0f;heartbeatAt=0L;vibrationActive=false;
+      lastStopReason=reason==null?"":reason;
+    }
+    public boolean isZero(){return trauma==0f&&recoil==0f&&lowHpPulse==0f&&heartbeatAt==0L&&!vibrationActive;}
+    public float shakeAmount(boolean shakeOn,boolean activeGameplay){
+      return (shakeOn&&activeGameplay)?trauma*trauma:0f;
+    }
+  }
+
+  // ---------- Ammo economy (v1.1: basic ammo can never dead-end) ----------
+  public static boolean isSpecialAmmo(Weapons.W w){
+    return w!=null&&(w.id.equals("missile")||w.id.equals("grenade")||w.id.equals("railgun")||w.id.equals("sniper"));
+  }
+  public static boolean isBasicAmmo(Weapons.W w){return w!=null&&w.kind!=Weapons.Kind.MELEE&&!isSpecialAmmo(w);}
+  public static boolean ammoLow(Weapons.W w,int mag,int reserve){
+    return w!=null&&w.kind!=Weapons.Kind.MELEE&&(mag+reserve)<w.mag;
+  }
+  public static boolean ammoEmpty(Weapons.W w,int mag,int reserve){
+    return w!=null&&w.kind!=Weapons.Kind.MELEE&&mag+reserve<=0;
+  }
+  /** Scan-floor result with guarantees, not pure chance:
+   *  empty basic/special weapon -> ammo; low basic ammo -> ammo; only then low-HP medkit/random. */
+  public static Pickup scanPickup(Random r,float hpFrac,Weapons.W current,int mag,int reserve){
+    if(current!=null&&current.kind!=Weapons.Kind.MELEE){
+      if(ammoEmpty(current,mag,reserve))return current.id.equals("missile")?Pickup.MISSILE:Pickup.AMMO;
+      if(isBasicAmmo(current)&&ammoLow(current,mag,reserve))return Pickup.AMMO;
+      if(isSpecialAmmo(current)&&reserve<=0&&mag<=Math.max(1,current.mag/2))
+        return current.id.equals("missile")?Pickup.MISSILE:Pickup.AMMO;
+    }
+    if(hpFrac<0.34f)return Pickup.MEDKIT;
+    return pickupFor(r,hpFrac,false);
+  }
+  /** Reserve granted by an ammo crate. Basic weapons get at least two magazines when low;
+   *  special weapons stay scarce but always obtainable. */
+  public static int ammoGrant(Weapons.W w,int mag,int reserve){
+    if(w==null||w.kind==Weapons.Kind.MELEE)return 0;
+    if(w.id.equals("missile"))return 2;
+    if(w.id.equals("grenade")||w.id.equals("railgun"))return 2;
+    if(w.id.equals("sniper"))return 5;
+    int total=mag+reserve;
+    if(total<w.mag)return w.mag*2;
+    if(reserve<w.mag)return w.mag;
+    return Math.max(1,w.mag/2);
+  }
+  public static final long EMERGENCY_AMMO_MS=4000L;
+  public static boolean emergencyAmmoDue(Weapons.W w,int mag,int reserve,long lastRefillAt,long now){
+    return isBasicAmmo(w)&&ammoEmpty(w,mag,reserve)&&(lastRefillAt<=0||now-lastRefillAt>=EMERGENCY_AMMO_MS);
+  }
+  public static int emergencyAmmoGrant(Weapons.W w){
+    return isBasicAmmo(w)?Math.max(1,(w.mag+1)/2):0;
+  }
+  public static long scanCooldownMs(Weapons.W w,int mag,int reserve){
+    if(ammoEmpty(w,mag,reserve))return 1200L;
+    if(ammoLow(w,mag,reserve))return 2500L;
+    return 6000L;
+  }
   public static float clamp(float v,float a,float b){return Math.max(a,Math.min(b,v));}
 }

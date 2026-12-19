@@ -70,3 +70,40 @@ victory/defeat screen with scoreboard, rematch button.
   armour, silent), weapon/character colours, emotes, MVP + local stats/achievements (phone-only,
   no database), smoke/flash/frag grenades, decoy hologram, ping markers, ping display + reconnect,
   flashlight/night mode, teammate revive in team modes.
+
+## v1.1 fix order 2026-12-19 (Shahriar's phone verdict on v1.0)
+Bugs he reported after playing:
+1. After the victory screen, exiting back leaves the screen shaking/vibrating continuously.
+   Fix root cause: trauma/shake, heartbeat and vibrator must fully stop/reset on match end,
+   victory/defeat, pause and exit to menu. Add a regression test for shake state reset.
+2. When ammo runs out it never comes back. Fix: basic ammo can never permanently dead-end —
+   scan-floor always yields ammo when low (guaranteed, not random), reserve refills, slow
+   emergency refill if magazine+reserve hit zero, clear HUD prompt, melee always available.
+   Special ammo (missiles etc.) stays scarce but obtainable via scan/pickups.
+3. Game screen has many problems; HUD elements cannot be arranged his way.
+   Add a HUD layout editor: drag every button (fire, aim, crouch, shield, scan, grenade,
+   weapon switch/wheel, reload, jump/dodge if present) anywhere, resize + opacity per
+   button or global, save on phone, reset-to-default, left-handed preset. Hit areas must
+   follow the saved layout exactly; nothing overlaps the health/ammo readouts by default.
+4. Fix UI/interface/animation quality: smooth screen transitions, button press feedback,
+   animated menus/victory, weapon-wheel animation, damage pops, no jitter/stutter; audit
+   landscape safe areas and overlaps on a phone-sized screen.
+5. NEW: Auto Public mode — anyone can tap one button and enter public matchmaking:
+   search for an open public room and auto-join it; if none, become the public host and
+   auto-start when someone joins. Still NO database/account: ephemeral public lobby
+   announcements only (e.g. public MQTT topic, non-retained), nickname + quick-chat only,
+   show searching/hosting state with cancel, real error reasons, never fail silently.
+   Public room list (name/mode) if feasible alongside auto-join.
+- Ship as v1.1.0, same signing key, only latest APK kept locally; after GitHub upload of
+  v1.1.0 delete the v1.0.0 release (cleanup rule). Phone-only paths still labelled untested
+  until he confirms; public matchmaking end-to-end needs two phones/networks.
+
+- Night mode (added 2026-12-19): when the room light is off, the player must still see.
+  Real implementation, nothing fake: torch/flashlight control, camera exposure/ISO boost
+  where Camera2 allows, night-vision view (brightness/gamma lift + green NV tint + noise
+  reduction feel), auto-detect darkness from preview luminance and offer/auto-enable,
+  glowing hologram enemies/pickups/cover markers in the dark, dim red HUD option.
+  Toggle in HUD + settings; state saved. Label real darkness performance untested until
+  his phone confirms in a dark room.
+- Professional and original throughout (his order): polished original UI/art/sounds/names,
+  no copied assets, no fake/demo anything; every shown feature genuinely works.

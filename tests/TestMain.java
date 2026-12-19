@@ -85,6 +85,157 @@ public class TestMain{
         check("tap "+b.action,hit!=null&&hit.action.equals(b.action));}}
     System.out.println("UI buttons tap-tested: "+btnCount);
     check("weapon grid = 18",UiLayout.weaponGrid().size()==18);
+
+    // ---- v1.1 regression: shake/heartbeat/vibration fully stop after victory->exit ----
+    GameLogic.EffectsState fx=new GameLogic.EffectsState();
+    fx.addTrauma(0.9f);fx.recoil=0.8f;fx.lowHpPulse=0.9f;fx.heartbeatAt=12345;fx.vibrationActive=true;
+    check("effects active during gameplay",fx.shakeAmount(true,true)>0&&!fx.isZero());
+    fx.stopAll("victory");
+    check("victory stops shake/heartbeat/vibration",fx.isZero()&&fx.shakeAmount(true,true)==0&&fx.lastStopReason.equals("victory"));
+    fx.addTrauma(0.7f);fx.vibrationActive=true;fx.tick(0.016f,false); // menu/result/pause tick
+    check("inactive tick force-resets effects",fx.isZero());
+    fx.addTrauma(1f);for(int i=0;i<120;i++)fx.tick(1f/60f,true);
+    check("trauma decays to exactly zero in gameplay",fx.trauma==0f);
+    check("shake off setting means zero shake",fx.shakeAmount(false,true)==0);
+
+    // ---- v1.1 ammo economy: basic ammo can never dead-end ----
+    Weapons.W arW=Weapons.byId("ar"),missile=Weapons.byId("missile"),shotgun=Weapons.byId("shotgun");
+    check("arW is basic ammo",GameLogic.isBasicAmmo(arW)&&!GameLogic.isSpecialAmmo(arW));
+    check("missile is special ammo",GameLogic.isSpecialAmmo(missile));
+    boolean guaranteed=true;Random arnd=new Random(11);
+    for(int i=0;i<200;i++){
+      if(GameLogic.scanPickup(arnd,0.1f,arW,0,0)!=GameLogic.Pickup.AMMO)guaranteed=false;
+      if(GameLogic.scanPickup(arnd,0.1f,arW,5,0)!=GameLogic.Pickup.AMMO)guaranteed=false;
+      if(GameLogic.scanPickup(arnd,1f,shotgun,1,0)!=GameLogic.Pickup.AMMO)guaranteed=false;
+    }
+    check("scan guarantees ammo when basic low/empty (even low HP)",guaranteed);
+    check("scan guarantees missile when empty",GameLogic.scanPickup(arnd,1f,missile,0,0)==GameLogic.Pickup.MISSILE);
+    check("low HP medkit when ammo fine",GameLogic.scanPickup(arnd,0.2f,arW,30,150)==GameLogic.Pickup.MEDKIT);
+    check("ammo grant >=2 mags when empty basic",GameLogic.ammoGrant(arW,0,0)>=arW.mag*2);
+    check("ammo grant refills reserve when low",GameLogic.ammoGrant(arW,20,0)>=arW.mag);
+    check("special ammo grant scarce but obtainable",GameLogic.ammoGrant(missile,0,0)==2&&GameLogic.ammoGrant(Weapons.byId("sniper"),0,0)==5);
+    check("emergency ammo due at zero basic",GameLogic.emergencyAmmoDue(arW,0,0,0,100000));
+    check("emergency ammo not due before interval",!GameLogic.emergencyAmmoDue(arW,0,0,100000,101000));
+    check("emergency ammo due after interval",GameLogic.emergencyAmmoDue(arW,0,0,100000,104000));
+    check("emergency grant half mag basic",GameLogic.emergencyAmmoGrant(arW)==15);
+    check("no emergency for special/melee",GameLogic.emergencyAmmoGrant(missile)==0&&GameLogic.emergencyAmmoGrant(Weapons.byId("knife"))==0);
+    check("scan cooldown short when empty",GameLogic.scanCooldownMs(arW,0,0)<GameLogic.scanCooldownMs(arW,30,150));
+    // simulated full drain -> scan -> collect -> reload loop never dead-ends
+    int simMag=arW.mag,simRes=arW.reserve;boolean loopOk=true;
+    for(int cycle=0;cycle<30;cycle++){
+      simMag=0; // fired the magazine
+      int[] rr=GameLogic.reload(simMag,simRes,arW.mag);simMag=rr[0];simRes=rr[1];
+      if(simMag+simRes<arW.mag){
+        GameLogic.Pickup pk=GameLogic.scanPickup(arnd,1f,arW,simMag,simRes);
+        if(pk!=GameLogic.Pickup.AMMO)loopOk=false;
+        simRes+=GameLogic.ammoGrant(arW,simMag,simRes);
+        rr=GameLogic.reload(simMag,simRes,arW.mag);simMag=rr[0];simRes=rr[1];
+      }
+      if(simMag<=0)loopOk=false;
+    }
+    check("30 drain/scan/reload cycles never dead-end",loopOk);
+
+    // ---- v1.1 HUD layout editor model ----
+    HudLayout hud=HudLayout.defaults(true);
+    check("hud has all gameplay controls",hud.size()==17&&hud.get("fire")!=null&&hud.get("scan")!=null&&hud.get("joystick")!=null);
+    for(float aspect:new float[]{16f/9f,20f/9f,4f/3f}){
+      List<String> overlaps=hud.overlappingPairs(aspect,1f);
+      check("default HUD no overlaps aspect "+aspect+" "+overlaps,overlaps.isEmpty());
+      boolean centres=true;
+      for(HudLayout.Control c:hud.all()){
+        HudLayout.Control hit=hud.hitTest(c.cx,c.cy,aspect,1f);
+        if(hit==null||!hit.action.equals(c.action))centres=false;
+      }
+      check("default HUD centres hit own control aspect "+aspect,centres);
+    }
+    hud.move("fire",0.30f,0.30f,16f/9f,1f,new float[]{0.01f,0.01f,0.99f,0.99f});
+    check("dragged fire hits at new position",hud.hit("fire",0.30f,0.30f,16f/9f,1f));
+    check("dragged fire no longer hits at old position",!hud.hit("fire",0.90f,0.73f,16f/9f,1f));
+    hud.move("fire",-5f,9f,16f/9f,1f,new float[]{0.02f,0.02f,0.98f,0.98f});
+    float[] fr=hud.rect("fire",16f/9f,1f);
+    check("drag clamped inside safe area",fr[0]>=0.019f&&fr[3]<=0.981f);
+    hud.setScale("aim",9f);hud.setOpacity("aim",0f);
+    check("size/opacity clamped",hud.get("aim").scale==1.55f&&hud.get("aim").opacity==0.35f);
+    String ser=hud.serialize();HudLayout back=HudLayout.parse(ser,true);
+    check("hud layout serialize/parse roundtrip",Math.abs(back.get("fire").cx-hud.get("fire").cx)<0.001f&&back.get("aim").scale==1.55f);
+    check("bad hud layout falls back to defaults",HudLayout.parse("garbage",true).get("fire").cx==0.90f);
+    HudLayout left=HudLayout.defaults(false);
+    check("left-handed preset mirrors fire/joystick, scan centred",
+      left.get("fire").cx<0.2f&&left.get("joystick").cx>0.8f&&Math.abs(left.get("scan").cx-0.475f)<0.001f);
+    left.reset(true);
+    check("hud reset restores defaults",left.get("fire").cx==0.90f&&left.get("joystick").cx==0.115f);
+    // editor + public screens tap-through (also covered by allScreens loop above)
+    check("menu has auto public",UiLayout.hitTest(UiLayout.menu(),0.5f,0.347f).action.equals("auto_public"));
+    check("settings has hud editor",UiLayout.settings().stream().anyMatch(b->b.action.equals("hud_editor")));
+    check("pause has hud editor",UiLayout.pause().stream().anyMatch(b->b.action.equals("hud_editor")));
+
+    // ---- v1.1 Auto Public protocol ----
+    long now=1700000000000L;
+    String ann=PublicLobby.encode("K7QX2M","Shahriar|Pro","dm","host-1",now,true);
+    PublicLobby.Room room=PublicLobby.decode(ann);
+    check("public announcement roundtrip",room!=null&&room.code.equals("K7QX2M")&&room.mode.equals("dm")
+      &&room.nickname.equals("Shahriar Pro")&&room.fresh(now+1000));
+    check("public announcement expires",!room.fresh(now+PublicLobby.EXPIRY_MS+1));
+    check("closed announcement not fresh",!PublicLobby.decode(
+      PublicLobby.encode("K7QX2M","A","elim","h",now,false)).fresh(now));
+    check("bad announcement rejected",PublicLobby.decode("hello")==null
+      &&PublicLobby.decode("TAPUB1|BAD!|A|elim|h|1|2|open")==null);
+    List<PublicLobby.Room> rooms=new ArrayList<PublicLobby.Room>();
+    rooms.add(PublicLobby.decode(PublicLobby.encode("AAAA22","Old","elim","h-old",now-20000,true))); // expired
+    rooms.add(PublicLobby.decode(PublicLobby.encode("BBBB33","Mine","elim","my-host",now,true))); // own
+    rooms.add(PublicLobby.decode(PublicLobby.encode("CCCC44","DM Fan","dm","h2",now-1000,true)));
+    rooms.add(PublicLobby.decode(PublicLobby.encode("DDDD55","Elim Fan","elim","h3",now-500,true)));
+    rooms.add(PublicLobby.decode(PublicLobby.encode("DDDD55","Elim Fan 2","elim","h3",now,true))); // newer dup
+    List<PublicLobby.Room> sel=PublicLobby.selectRooms(rooms,now,"my-host","elim",new HashSet<String>());
+    check("public selection excludes expired/own, dedupes",sel.size()==2);
+    check("public selection prefers mode, newest dup wins",
+      sel.get(0).code.equals("DDDD55")&&sel.get(0).nickname.equals("Elim Fan 2"));
+    Set<String> excl=new HashSet<String>(Arrays.asList("DDDD55"));
+    check("public selection excludes failed room",
+      PublicLobby.firstRoom(rooms,now,"my-host","elim",excl).code.equals("CCCC44"));
+    check("public host id generated",PublicLobby.newHostId(new Random(5)).startsWith("h"));
+
+    // ---- v1.1 Night Mode ----
+    check("night mode names/cycle",NightMode.modeName(NightMode.AUTO).equals("AUTO")
+      &&NightMode.cycleMode(NightMode.ON)==NightMode.OFF);
+    check("night hud toggle",NightMode.hudToggle(NightMode.OFF)==NightMode.ON
+      &&NightMode.hudToggle(NightMode.AUTO)==NightMode.ON&&NightMode.hudToggle(NightMode.ON)==NightMode.OFF);
+    check("night effective logic",NightMode.effective(NightMode.ON,false)
+      &&NightMode.effective(NightMode.AUTO,true)&&!NightMode.effective(NightMode.AUTO,false)
+      &&!NightMode.effective(NightMode.OFF,true));
+    NightMode.Detector det=new NightMode.Detector();
+    check("darkness needs sustained dark",!det.update(10,0)&&!det.update(10,600));
+    check("darkness detected after sustain",det.update(10,1400)&&det.dark);
+    check("darkness hysteresis holds in mid light",det.update(50,3000)&&det.dark);
+    check("brightness needs sustained bright",det.update(140,4000)&&det.dark);
+    boolean bright=false;for(long t=4400;t<=6200;t+=300)bright=!det.update(140,t);
+    check("darkness clears after sustained bright",bright&&!det.dark);
+    NightMode.Detector flicker=new NightMode.Detector();
+    boolean flickerDark=false;
+    for(int i=0;i<20;i++)flickerDark=flicker.update(i%2==0?8:150,i*300L);
+    check("flickering light does not trigger night",!flickerDark);
+    check("very dark detection",new NightMode.Detector().veryDark()==false);
+    NightMode.Detector vd=new NightMode.Detector();vd.update(5,0);
+    check("very dark luma",vd.veryDark());
+    check("exposure boost only at night",NightMode.exposureBoostEv(10,true)>2f&&NightMode.exposureBoostEv(10,false)==0f);
+    check("ae compensation steps clamped",NightMode.aeCompensationSteps(2.5f,0.5f,-6,6)==5
+      &&NightMode.aeCompensationSteps(9f,0.5f,-6,4)==4&&NightMode.aeCompensationSteps(2f,0f,-6,6)==0);
+    check("iso boost clamped to sensor range",NightMode.isoForDarkness(5,100,1600)==1600
+      &&NightMode.isoForDarkness(200,100,3200)==400);
+    check("exposure time longer in dark, clamped",
+      NightMode.exposureTimeNs(5,1000000L,100000000L)>NightMode.exposureTimeNs(200,1000000L,100000000L)
+      &&NightMode.exposureTimeNs(5,1000000L,30000000L)==30000000L);
+    int[] nvDark=NightMode.nightVisionPixel(12,14,10);
+    int[] nvBright=NightMode.nightVisionPixel(220,225,215);
+    check("nv lifts dark detail green-dominant",nvDark[1]>40&&nvDark[1]>nvDark[0]&&nvDark[1]>nvDark[2]);
+    check("nv bright pixel stays in range",nvBright[1]<=255&&nvBright[1]>nvDark[1]);
+    check("nv matrix shape",NightMode.nightVisionMatrix().length==20);
+    int red=NightMode.redHudColor(0xFF00E5FF);
+    check("dim red hud kills green/blue glare",((red>>16)&0xff)>((red>>8)&0xff)&&((red>>16)&0xff)>(red&0xff));
+    check("settings has night options",UiLayout.settings2().stream().anyMatch(b->b.action.equals("set_night_mode"))
+      &&UiLayout.settings2().stream().anyMatch(b->b.action.equals("set_torch")));
+    check("pause has night toggle",UiLayout.pause().stream().anyMatch(b->b.action.equals("night_toggle")));
+    check("hud has night button",HudLayout.defaults(true).get("night")!=null);
     // UDP P2P loopback integration (skipped if sandbox blocks UDP entirely)
     boolean udpOk=true;
     try{java.net.DatagramSocket probe=new java.net.DatagramSocket(0,java.net.InetAddress.getByName("127.0.0.1"));
