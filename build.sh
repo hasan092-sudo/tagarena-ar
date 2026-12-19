@@ -29,8 +29,8 @@ echo "== compile app =="
 javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" -d build/classes src/com/shahriar/tagarena/*.java
 $BT/d8 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class
 $BT/aapt2 compile --dir res -o build/res.zip
-$BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 5 --version-name 2.2.0
+$BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml -A assets build/res.zip \
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 7 --version-name 2.3.0
 cd build/dex && zip -q ../unsigned.apk classes.dex && cd ../..
 $BT/zipalign -f 4 build/unsigned.apk build/aligned.apk
 if [ ! -f tagarena.keystore ]; then
@@ -42,8 +42,8 @@ if [ ! -f tagarena.keystore ]; then
 fi
 PASS=$(cat .keystore-pass)
 $BT/apksigner sign --ks tagarena.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out TagArenaAR-v2.2.apk build/aligned.apk
-$BT/apksigner verify --verbose TagArenaAR-v2.2.apk | head -5
+  --out TagArenaAR-v2.3.apk build/aligned.apk
+$BT/apksigner verify --verbose TagArenaAR-v2.3.apk | head -5
 cp build/test-output.txt test-output.txt
 rm -rf build
-ls -lh TagArenaAR-v2.2.apk
+ls -lh TagArenaAR-v2.3.apk

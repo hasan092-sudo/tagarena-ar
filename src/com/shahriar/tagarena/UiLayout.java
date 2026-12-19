@@ -3,15 +3,38 @@ import java.util.*;
 /** Normalized (0..1 of width/height) button specs shared by the Activity and tap-through tests.
     Every action here MUST have a handler in MainActivity (checked by tests + build script grep). */
 public final class UiLayout {
-  public static final class Btn{public final String action,label;public final float x,y,w,h;
-    Btn(String a,String l,float x,float y,float w,float h){action=a;label=l;this.x=x;this.y=y;this.w=w;this.h=h;}
+  public static final class Btn{public final String action,label,subtitle;public final float x,y,w,h;
+    Btn(String a,String l,float x,float y,float w,float h){this(a,l,"",x,y,w,h);}
+    Btn(String a,String l,String sub,float x,float y,float w,float h){
+      action=a;label=l;subtitle=sub==null?"":sub;this.x=x;this.y=y;this.w=w;this.h=h;}
     public boolean hit(float nx,float ny){return nx>=x&&nx<=x+w&&ny>=y&&ny<=y+h;}}
+  // ---- v2.2.1 stacked title+subtitle text layout (screenshot regression fix) ----
+  // Font box model in U units (U = min(W,H)/100): ascent 0.92em, descent 0.28em.
+  // The old menu drew the button title centred in the card and then painted the subtitle
+  // at a fixed H fraction, so on ~20:9 phones the subtitle ascent crossed the title
+  // descent and the two lines overlapped. stacked() centres the whole two-line block
+  // inside the rect and guarantees the boxes never intersect (shrinking if needed).
+  public static final float ASCENT=0.92f,DESCENT=0.28f,STACK_GAP=0.9f;
+  /** Returns {titleBaselineU, subBaselineU, titleSizeU, subSizeU} offsets from rect top. */
+  public static float[] stacked(float rectHU,float titleSize,float subSize){
+    float gap=STACK_GAP;
+    float total=titleSize*(ASCENT+DESCENT)+gap+subSize*(ASCENT+DESCENT);
+    float avail=Math.max(2f,rectHU-1.6f); // 0.8U padding top+bottom
+    if(total>avail){float k=avail/total;titleSize*=k;subSize*=k;gap*=k;
+      total=titleSize*(ASCENT+DESCENT)+gap+subSize*(ASCENT+DESCENT);}
+    float top=(rectHU-total)/2f;
+    float titleBase=top+titleSize*ASCENT;
+    float subBase=titleBase+titleSize*DESCENT+gap+subSize*ASCENT;
+    return new float[]{titleBase,subBase,titleSize,subSize};}
+  /** True if two baselines (U units) keep their font boxes disjoint. */
+  public static boolean linesDisjoint(float base1,float size1,float base2,float size2){
+    return base1+size1*DESCENT<base2-size2*ASCENT;}
   // v2.1 premium menu: hero identity panel left (drawn), mode cards right, bottom nav.
   public static List<Btn> menu(){return Arrays.asList(
-    new Btn("auto_public","AUTO PUBLIC  •  ONLINE",.415f,.155f,.545f,.105f),
-    new Btn("practice","PRACTICE vs BOTS  •  OFFLINE",.415f,.275f,.545f,.095f),
-    new Btn("sameroom","SAME ROOM  •  NO INTERNET",.415f,.385f,.265f,.095f),
-    new Btn("online","FRIEND FAR  •  ONLINE",.695f,.385f,.265f,.095f),
+    new Btn("auto_public","AUTO PUBLIC  •  ONLINE","Anyone can join • internet needed",.415f,.155f,.545f,.105f),
+    new Btn("practice","PRACTICE vs BOTS  •  OFFLINE","Hologram bots • works offline",.415f,.275f,.545f,.095f),
+    new Btn("sameroom","SAME ROOM","No internet • hotspot / WiFi",.415f,.385f,.265f,.095f),
+    new Btn("online","FRIEND FAR","Online • room code",.695f,.385f,.265f,.095f),
     new Btn("profile","PROFILE",.030f,.845f,.125f,.095f),
     new Btn("friends","FRIENDS",.165f,.845f,.125f,.095f),
     new Btn("chat_list","CHAT",.300f,.845f,.125f,.095f),
@@ -137,14 +160,31 @@ public final class UiLayout {
   // sensitivity slider track (drag)
   public static final float[] SENS_TRACK={.14f,.335f,.72f,.045f};
   public static List<Btn> loadoutSlots(){return Arrays.asList(
-    new Btn("slot_primary","PRIMARY",.08f,.13f,.40f,.07f),
-    new Btn("slot_secondary","SECONDARY",.52f,.13f,.40f,.07f),
+    new Btn("slot_primary","PRIMARY",.215f,.115f,.365f,.065f),
+    new Btn("slot_secondary","SECONDARY",.605f,.115f,.365f,.065f),
     new Btn("back","BACK",.03f,.03f,.16f,.06f));}
-  public static List<Btn> weaponGrid(){ // 18 weapons, 3 cols x 6 rows
+  // v2.3 weapon browser: category column + search/paging + 3x4 card grid.
+  public static final int WEAPONS_PER_PAGE=12;
+  public static List<Btn> weaponCats(){
     List<Btn> out=new ArrayList<Btn>();
-    for(int i=0;i<Weapons.ALL.size();i++){int c=i%3,r=i/3;
-      out.add(new Btn("weapon_"+Weapons.ALL.get(i).id,Weapons.ALL.get(i).name,.04f+c*.32f,.225f+r*.108f,.29f,.095f));}
+    for(int i=0;i<Weapons.CATEGORIES.length;i++)
+      out.add(new Btn("weapon_cat_"+i,Weapons.CATEGORIES[i],.025f,.205f+i*.054f,.165f,.048f));
     return out;}
+  public static List<Btn> weaponTools(){return Arrays.asList(
+    new Btn("weapon_search","SEARCH",.215f,.195f,.20f,.058f),
+    new Btn("weapon_prev","< PREV",.675f,.195f,.14f,.058f),
+    new Btn("weapon_next","NEXT >",.83f,.195f,.14f,.058f));}
+  public static List<Btn> weaponPage(List<Weapons.W> list,int page){
+    List<Btn> out=new ArrayList<Btn>();
+    int pages=Math.max(1,(list.size()+WEAPONS_PER_PAGE-1)/WEAPONS_PER_PAGE);
+    int pg=Math.max(0,Math.min(page,pages-1));
+    for(int i=0;i<WEAPONS_PER_PAGE;i++){int idx=pg*WEAPONS_PER_PAGE+i;if(idx>=list.size())break;
+      Weapons.W w=list.get(idx);int c=i%3,r=i/3;
+      out.add(new Btn("weapon_"+w.id,w.name,w.category+" \u2022 DMG "+Math.round(w.dmg*(w.pellets>1?w.pellets:1)),
+        .215f+c*.257f,.270f+r*.137f,.245f,.125f));}
+    return out;}
+  public static int weaponPages(int count){return Math.max(1,(count+WEAPONS_PER_PAGE-1)/WEAPONS_PER_PAGE);}
+  public static List<Btn> weaponGrid(){return weaponPage(Weapons.ALL,0);}
   public static List<Btn> pause(){return Arrays.asList(
     new Btn("resume","RESUME",.27f,.255f,.46f,.07f),
     new Btn("set_gyro","GYRO AIM",.27f,.335f,.46f,.062f),
@@ -159,6 +199,6 @@ public final class UiLayout {
     new Btn("quit_match","MAIN MENU",.52f,.825f,.34f,.085f));}
   public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f),
     new Btn("help_page","NEXT PAGE >>",.72f,.90f,.24f,.07f));}
-  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),profileQr(),chatList(),chatThread(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),pause(),result(),help(),picker(8),picker(4),pickerStepper());}
+  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),profileQr(),chatList(),chatThread(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),weaponCats(),weaponTools(),pause(),result(),help(),picker(8),picker(4),pickerStepper());}
   public static Btn hitTest(List<Btn> btns,float nx,float ny){for(Btn b:btns)if(b.hit(nx,ny))return b;return null;}
 }

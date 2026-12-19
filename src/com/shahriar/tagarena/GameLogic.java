@@ -103,7 +103,9 @@ public final class GameLogic {
 
   // ---------- Ammo economy (v1.1: basic ammo can never dead-end) ----------
   public static boolean isSpecialAmmo(Weapons.W w){
-    return w!=null&&(w.id.equals("missile")||w.id.equals("grenade")||w.id.equals("railgun")||w.id.equals("sniper"));
+    return w!=null&&(w.category.equals("LAUNCHERS")||w.category.equals("SNIPERS")
+      ||w.id.equals("railgun")||w.id.equals("gravity_gun")||w.id.equals("musket")
+      ||w.id.equals("hand_cannon")||w.id.equals("blunderbuss"));
   }
   public static boolean isBasicAmmo(Weapons.W w){return w!=null&&w.kind!=Weapons.Kind.MELEE&&!isSpecialAmmo(w);}
   public static boolean ammoLow(Weapons.W w,int mag,int reserve){
@@ -128,9 +130,7 @@ public final class GameLogic {
    *  special weapons stay scarce but always obtainable. */
   public static int ammoGrant(Weapons.W w,int mag,int reserve){
     if(w==null||w.kind==Weapons.Kind.MELEE)return 0;
-    if(w.id.equals("missile"))return 4;
-    if(w.id.equals("grenade")||w.id.equals("railgun"))return 6;
-    if(w.id.equals("sniper"))return 12;
+    if(isSpecialAmmo(w))return Math.max(2,w.mag*2);
     int total=mag+reserve;
     if(total<w.mag)return w.mag*3;
     if(reserve<w.mag)return w.mag;
@@ -232,5 +232,6 @@ public final class GameLogic {
     return "tagarena/"+roomCode.trim().toUpperCase(Locale.US)+"/relay/"+role;}
   public static String signalTopic(String roomCode,String role){
     return "tagarena/"+roomCode.trim().toUpperCase(Locale.US)+"/"+role;}
-  public static float clamp(float v,float a,float b){return Math.max(a,Math.min(b,v));}
+  public static int clampIdx(int i,int n){return n<=0?0:Math.max(0,Math.min(n-1,i));}
+  static float clamp(float v,float a,float b){return Math.max(a,Math.min(b,v));}
 }

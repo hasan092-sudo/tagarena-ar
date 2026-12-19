@@ -18,11 +18,15 @@ direct connection. Nothing is stored on a server.
 
 ## Features
 
-- **18 weapons**, each with distinct behaviour: Pistol, Revolver, SMG, Assault Rifle, LMG,
-  Shotgun (pellet spread), Sniper (scope zoom), DMR, Crossbow, Bow, Grenade Launcher,
-  **lock-on homing Missile Launcher**, Minigun (spin-up), Railgun (charge shot), Laser Gun,
-  Freeze Gun, Flamethrower and Knife melee. Weapon wheel, 2-weapon loadout, reloads,
-  recoil, tracers, synthesized sound and vibration.
+- **111 weapons** — every weapon family and era: historical melee (katana, axe, spear,
+  mace, halberd…), bows/crossbows/slingshot, musket/flintlock/blunderbuss, pistols and
+  revolvers, SMGs and PDWs, assault/battle rifles and carbines, DMRs and snipers
+  (incl. anti-materiel), pump/semi/auto/double-barrel shotguns, LMG/GPMG/HMG/minigun,
+  grenade/rocket/missile/mortar launchers, flamethrower, railgun/laser/plasma/freeze/
+  EMP/tesla, frag/smoke/flash/incendiary/EMP grenades, throwing knives, shuriken and
+  taser. Each has distinct stats, effects (burn/stun/EMP/knockback/slow/smoke/flash),
+  sound and artwork. Categorised weapon browser + wheel with search and paging,
+  2-weapon loadout, reloads, recoil, tracers and vibration.
 - **Low-life cover finder:** when health drops, arrows and distances point to the nearest
   hiding place, cover glows, medkits highlight first, and a one-tap deployable shield,
   crouch and peek help you survive.
@@ -83,7 +87,9 @@ direct connection. Nothing is stored on a server.
 ## Download
 
 Get the APK from the [Releases](../../releases) page. Requires Android 8.0 or newer.
-The whole game is about 249 KB: native Android with zero external dependencies.
+The game is about 5.1 MB of genuine content: original arena artwork, enemy and
+weapon art, stereo music and sound effects, and bundled fonts — native Android with
+zero external dependencies and no filler bytes.
 
 ## Build
 

@@ -1,5 +1,6 @@
 package com.shahriar.tagarena;
 import java.util.*;
+import java.security.SecureRandom;
 /** Local-only profile + friend codes. No account, no database: the code itself
     carries the (public) profile snapshot, checksum-protected. */
 public final class ProfileSocial{
@@ -24,9 +25,53 @@ public final class ProfileSocial{
     String n=s.replaceAll("[|\\r\\n\\t]"," ").replaceAll("\\s+"," ").trim();
     if(n.length()>18)n=n.substring(0,18).trim();
     return n;}
+  // v2.2.1: auto-generated names are practically unique for everyone.
+  // Codename + 8-char suffix from a 32-symbol alphabet = 40 bits of entropy
+  // (plus codename choice), drawn from SecureRandom: two players generating a
+  // name collide with probability ~1 in a trillion. No database/registry is
+  // involved — uniqueness comes from the random suffix, stated honestly in UI.
+  public static final String[] CODENAMES={"Viper","Ghost","Raptor","Falcon","Shadow","Blaze",
+    "Storm","Echo","Nova","Onyx","Raven","Cobra","Lynx","Orion","Vega","Atlas"};
+  static final String NAME_SUFFIX_CHARS="ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // 31 unambiguous
+  private static final SecureRandom SECURE=new SecureRandom();
   public static String generatedName(Random r){
-    String[] a={"Viper","Ghost","Raptor","Falcon","Shadow","Blaze","Storm","Echo"};
-    return a[Math.abs(r.nextInt())%a.length]+"-"+(1000+Math.abs(r.nextInt())%9000);}
+    Random src=(r instanceof SecureRandom)?r:SECURE;
+    StringBuilder sb=new StringBuilder(CODENAMES[src.nextInt(CODENAMES.length)]).append('-');
+    for(int i=0;i<8;i++)sb.append(NAME_SUFFIX_CHARS.charAt(src.nextInt(NAME_SUFFIX_CHARS.length())));
+    return sb.toString();}
+  /** True for names the game itself generated (new 8-char or old 4-digit format). */
+  public static boolean isGeneratedName(String n){
+    if(n==null)return false;
+    for(String c:CODENAMES){
+      if(n.matches(c+"-[A-HJ-KM-NP-Z2-9]{8}"))return true;
+      if(n.matches(c+"-[0-9]{4}"))return true;}
+    return false;}
+  /** Bare common/default names that must never be auto-assigned to anyone. */
+  public static boolean isCommonDefaultName(String n){
+    if(n==null)return true;
+    String t=n.trim().toLowerCase(Locale.US);
+    return t.length()==0||t.equals("player")||t.equals("hasan")||t.equals("shahriar")
+      ||t.equals("guest")||t.equals("user")||t.equals("opponent")||t.equals("bot");}
+  /** Existing install: replace only a name the player never chose themselves.
+      A chosen name is NEVER overwritten, even if it looks common. */
+  public static boolean shouldReplaceWithGenerated(String name,boolean nameChosen){
+    if(nameChosen)return false;
+    return isCommonDefaultName(name)||isGeneratedName(name==null?"":name.trim());}
+  /** In one room/match, duplicate display names get a distinguishing suffix.
+      Returns display names parallel to input; first occurrence keeps the name. */
+  public static List<String> dedupeDisplayNames(List<String> names){
+    List<String> out=new ArrayList<String>();Map<String,Integer> seen=new HashMap<String,Integer>();
+    for(String n:names){String base=(n==null||n.trim().length()==0)?"Player":n.trim();
+      String key=base.toLowerCase(Locale.US);
+      int c=seen.containsKey(key)?seen.get(key)+1:1;seen.put(key,c);
+      out.add(c==1?base:base+" ("+c+")");}
+    return out;}
+  /** Display name for the opponent in a 1v1 when it matches mine. */
+  public static String dedupeOpponentName(String mine,String opponent){
+    if(opponent==null||opponent.trim().length()==0)return "Opponent";
+    if(mine!=null&&mine.trim().equalsIgnoreCase(opponent.trim()))
+      return opponent.trim()+" (2)";
+    return opponent.trim();}
   public static String newSyncSecret(Random r){
     String chars="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
     StringBuilder sb=new StringBuilder();

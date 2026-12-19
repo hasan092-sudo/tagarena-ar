@@ -1,23 +1,32 @@
 package com.shahriar.tagarena;
-import android.media.*;
-/** Synthesized background music loop (no audio files). Volume 0=off,1=low,2=med,3=high. */
+import android.content.Context;import android.media.*;
+/** Bundled original music loops (res/raw/music_*.ogg): menu / battle / night.
+    Volume 0=off,1=low,2=med,3=high. Track switches with game state. */
 public final class MusicFx {
-  private static Thread thread; private static volatile boolean running=false; private static volatile float vol=0.15f;
-  public static synchronized void pause(){running=false;}
-  public static synchronized void update(int volIdx){
-    vol=volIdx==0?0:volIdx==1?0.10f:volIdx==2?0.22f:0.4f;
-    if(vol<=0){running=false;return;}
-    if(running)return; running=true;
-    thread=new Thread(new Runnable(){public void run(){
-      int sr=22050; AudioTrack t=null;
-      try{t=new AudioTrack(AudioManager.STREAM_MUSIC,sr,AudioFormat.CHANNEL_OUT_MONO,
-        AudioFormat.ENCODING_PCM_16BIT,sr,AudioTrack.MODE_STREAM);t.play();
-        double[] notes={220,261.63,329.63,392,329.63,261.63,196,246.94,293.66,392,293.66,246.94};
-        int step=0; short[] buf=new short[sr/2];
-        while(running){double f=notes[step%notes.length];step++;
-          for(int i=0;i<buf.length;i++){double env=Math.sin(Math.PI*i/buf.length);
-            buf[i]=(short)((Math.sin(2*Math.PI*f*i/sr)*0.6+Math.sin(2*Math.PI*f*2*i/sr)*0.25)*env*vol*32767);}
-          t.write(buf,0,buf.length);}
-      }catch(Exception e){}finally{try{if(t!=null){t.stop();t.release();}}catch(Exception e){}}
-    }});thread.setDaemon(true);thread.start();}
+  private static Context ctx; private static MediaPlayer player;
+  private static String current=""; private static int volIdx=1; private static boolean paused=false;
+  public static void init(Context c){ctx=c.getApplicationContext();}
+  public static synchronized void pause(){paused=true;
+    try{if(player!=null&&player.isPlaying())player.pause();}catch(Exception e){}}
+  public static synchronized void track(String name){
+    if(name.equals(current)&&player!=null){applyVolume();return;}
+    current=name;start();}
+  public static synchronized void update(int v){volIdx=v;paused=false;
+    if(volIdx<=0){try{if(player!=null&&player.isPlaying())player.pause();}catch(Exception e){}return;}
+    if(player==null)start();
+    else{applyVolume();try{if(!player.isPlaying())player.start();}catch(Exception e){start();}}}
+  private static void applyVolume(){
+    float v=volIdx==0?0:volIdx==1?0.16f:volIdx==2?0.34f:0.6f;
+    try{if(player!=null)player.setVolume(v,v);}catch(Exception e){}}
+  private static void start(){
+    if(ctx==null||volIdx<=0||paused&&player!=null)return;
+    try{
+      int id=ctx.getResources().getIdentifier("music_"+(current.length()>0?current:"menu"),
+        "raw",ctx.getPackageName());
+      if(id==0)return;
+      if(player!=null){try{player.stop();}catch(Exception e){}player.release();player=null;}
+      player=MediaPlayer.create(ctx,id);
+      if(player==null)return;
+      player.setLooping(true);applyVolume();player.start();
+    }catch(Exception e){player=null;}}
 }

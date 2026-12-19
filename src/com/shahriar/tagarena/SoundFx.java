@@ -1,11 +1,31 @@
 package com.shahriar.tagarena;
-import android.media.*;import java.util.*;
-/** Synthesized sound effects (no audio files needed). */
+import android.content.Context;import android.media.*;
+import java.util.*;
+/** Bundled stereo SFX (res/raw/sfx_*.ogg, original synthesis rendered to files)
+    played through SoundPool; procedural synth remains only as a fallback if a
+    file ever fails to load, so sound never silently dies. */
 public final class SoundFx {
+  private static final Map<String,Integer> poolIds=new HashMap<String,Integer>();
   private static final Map<String,AudioTrack> tracks=new HashMap<String,AudioTrack>();
-  private static final int SR=22050; private static float volume=0.66f;
+  private static SoundPool pool; private static final int SR=22050;
+  private static float volume=0.66f;
+  private static final String[] NAMES={"shot","shot_heavy","shot_auto","shotgun","sniper","pistol",
+    "boom","launch","laser","plasma","rail","freeze","flame","bow","slash","melee_hit","hit",
+    "headshot","tag","hurt","reload","empty","pickup","scan","lock","click","win","lose",
+    "shieldblock","refill","round","connect","taser","throw"};
   public static void setVolume(float v){volume=Math.max(0,Math.min(1,v));}
-  public static void init(){try{
+  public static void init(Context ctx){
+    try{
+      AudioAttributes aa=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+      pool=new SoundPool.Builder().setMaxStreams(12).setAudioAttributes(aa).build();
+      for(String n:NAMES){
+        int id=ctx.getResources().getIdentifier("sfx_"+n,"raw",ctx.getPackageName());
+        if(id!=0)poolIds.put(n,pool.load(ctx,id,1));}
+    }catch(Exception e){pool=null;}
+    initSynthFallback();}
+  public static void init(){initSynthFallback();}
+  private static void initSynthFallback(){try{
     put("shot",noise(0.12f,0.9f,900));put("boom",noise(0.7f,1f,140));put("launch",sweep(0.45f,220,900,0.5f));
     put("hit",tone(0.07f,1400,0.35f));put("tag",sweep(0.35f,700,1500,0.5f));put("hurt",tone(0.15f,180,0.6f));
     put("empty",tone(0.06f,900,0.25f));put("reload",noise(0.18f,0.35f,2400));put("click",tone(0.05f,1000,0.3f));
@@ -21,9 +41,31 @@ public final class SoundFx {
     AudioTrack t=new AudioTrack(AudioManager.STREAM_MUSIC,SR,AudioFormat.CHANNEL_OUT_MONO,
       AudioFormat.ENCODING_PCM_16BIT,pcm.length*2,AudioTrack.MODE_STATIC);
     t.write(pcm,0,pcm.length);tracks.put(name,t);}
-  public static void play(boolean enabled,String name){if(!enabled)return;
-    try{AudioTrack t=tracks.get(name);if(t==null||volume<=0)return;t.stop();t.reloadStaticData();
+  public static void play(boolean enabled,String name){if(!enabled||volume<=0)return;
+    try{Integer id=poolIds.get(name);
+      if(pool!=null&&id!=null&&id>0){
+        float rate=0.96f+(float)Math.random()*0.08f;
+        if(pool.play(id,volume,volume,1,0,rate)!=0)return;}
+    }catch(Exception e){}
+    try{AudioTrack t=tracks.get(name);if(t==null)return;t.stop();t.reloadStaticData();
       t.setVolume(volume);try{t.setPlaybackRate(21000+(int)(Math.random()*3000));}catch(Exception e2){}t.play();}catch(Exception e){}}
+  /** Distinct bundled sound per weapon family/kind/effect. */
+  public static String weaponSound(Weapons.W w){
+    if(w.kind==Weapons.Kind.MELEE)return "slash";
+    if(w.id.equals("taser"))return "taser";
+    if(w.category.equals("THROWABLES"))return "throw";
+    if(w.category.equals("HISTORICAL")&&(w.kind==Weapons.Kind.PROJECTILE))return "bow";
+    if(w.kind==Weapons.Kind.HOMING||w.kind==Weapons.Kind.SPLASH_ARC)return "launch";
+    if(w.kind==Weapons.Kind.CHARGE)return "rail";
+    if(w.kind==Weapons.Kind.BEAM)return w.effect.equals("slow")?"freeze":w.id.contains("plasma")||w.id.contains("ion")?"plasma":"laser";
+    if(w.kind==Weapons.Kind.CONE)return w.effect.equals("slow")?"freeze":"flame";
+    if(w.kind==Weapons.Kind.PROJECTILE)return w.category.equals("LAUNCHERS")?"launch":"bow";
+    if(w.kind==Weapons.Kind.PELLET)return "shotgun";
+    if(w.category.equals("SNIPERS"))return "sniper";
+    if(w.category.equals("PISTOLS"))return "pistol";
+    if(w.category.equals("HEAVY")||w.dmg>=42)return "shot_heavy";
+    if(w.auto&&w.rpm>=700)return "shot_auto";
+    return "shot";}
   private static short[] tone(float sec,float freq,float vol){int n=(int)(SR*sec);short[] o=new short[n];
     for(int i=0;i<n;i++){double env=1.0-(double)i/n;o[i]=(short)(Math.sin(2*Math.PI*freq*i/SR)*vol*env*32767);}return o;}
   private static short[] sweep(float sec,float f0,float f1,float vol){int n=(int)(SR*sec);short[] o=new short[n];double ph=0;

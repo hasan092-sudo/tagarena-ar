@@ -6,9 +6,9 @@ public class TestMain{
   static void near(String name,double a,double b,double eps){check(name+" ("+a+"~"+b+")",Math.abs(a-b)<=eps);}
   public static void main(String[] args){
     // weapons
-    check("18 weapons",Weapons.ALL.size()==18);
+    check("111 weapons (100+)",Weapons.ALL.size()==111&&Weapons.ALL.size()>100);
     Set<String> ids=new HashSet<String>();for(Weapons.W w:Weapons.ALL)ids.add(w.id);
-    check("unique weapon ids",ids.size()==18);
+    check("unique weapon ids",ids.size()==Weapons.ALL.size());
     check("missile homing+splash",Weapons.byId("missile").kind==Weapons.Kind.HOMING&&Weapons.byId("missile").splash>150);
     check("shotgun 8 pellets",Weapons.byId("shotgun").pellets==8);
     check("knife melee no ammo",Weapons.byId("knife").kind==Weapons.Kind.MELEE);
@@ -84,7 +84,7 @@ public class TestMain{
         UiLayout.Btn hit=null;for(int i=screen.size()-1;i>=0;i--)if(screen.get(i).hit(cx,cy)){hit=screen.get(i);break;}
         check("tap "+b.action,hit!=null&&hit.action.equals(b.action));}}
     System.out.println("UI buttons tap-tested: "+btnCount);
-    check("weapon grid = 18",UiLayout.weaponGrid().size()==18);
+    check("weapon page = 12 cards",UiLayout.weaponGrid().size()==UiLayout.WEAPONS_PER_PAGE);
 
     // ---- v1.1 regression: shake/heartbeat/vibration fully stop after victory->exit ----
     GameLogic.EffectsState fx=new GameLogic.EffectsState();
@@ -375,21 +375,21 @@ public class TestMain{
     check("menu labels online/offline/no-internet",
       UiLayout.menu().stream().anyMatch(b->b.label.contains("ONLINE"))
       &&UiLayout.menu().stream().anyMatch(b->b.label.contains("OFFLINE"))
-      &&UiLayout.menu().stream().anyMatch(b->b.label.toLowerCase().contains("no internet")));
+      &&UiLayout.menu().stream().anyMatch(b->(b.label+" "+b.subtitle).toLowerCase().contains("no internet")));
     // ---- v2.1: update check logic ----
     check("version compare newer",UpdateLogic.compareVersions("2.1.0","2.0.0")>0
       &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
     check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
       &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
-    check("current version is 2.2.0",UpdateLogic.CURRENT_VERSION.equals("2.2.0"));
-    String ghJson="{\"tag_name\":\"v2.3.0\",\"name\":\"TagArena AR v2.3.0\","
-      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.3.0\","
+    check("current version is 2.3.0",UpdateLogic.CURRENT_VERSION.equals("2.3.0"));
+    String ghJson="{\"tag_name\":\"v2.4.0\",\"name\":\"TagArena AR v2.4.0\","
+      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.4.0\","
       +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
       +"\"assets\":[{\"name\":\"notes.txt\",\"size\":10,\"browser_download_url\":\"https://x/notes.txt\"},"
       +"{\"name\":\"TagArenaAR-v2.2.apk\",\"size\":234567,\"browser_download_url\":"
-      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.3.0/TagArenaAR-v2.2.apk\"}]}";
+      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.4.0/TagArenaAR-v2.2.apk\"}]}";
     UpdateLogic.Release rel=UpdateLogic.parseLatest(ghJson);
-    check("github release parsed",rel!=null&&rel.version().equals("2.3.0")
+    check("github release parsed",rel!=null&&rel.version().equals("2.4.0")
       &&rel.apkUrl.endsWith("TagArenaAR-v2.2.apk")&&rel.apkSize==234567
       &&rel.notes.contains("Better UI")&&UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION));
     check("github no-apk rejected",UpdateLogic.parseLatest("{\"tag_name\":\"v9.0.0\",\"assets\":[]}")==null);
@@ -537,6 +537,149 @@ public class TestMain{
       &&UiLayout.profile().stream().anyMatch(b->b.action.equals("profile_qr"))
       &&UiLayout.profileQr().stream().anyMatch(b->b.action.equals("qr_share"))
       &&UiLayout.chatThread().stream().anyMatch(b->b.action.equals("chat_remove")));
+
+    // ---- v2.2.1: menu title/subtitle overlap (Shahriar screenshot regression) ----
+    // Old layout: title centred in card (baseline centre+0.36*size), subtitle painted
+    // at fixed H*0.235 — prove that geometry overlapped, then prove stacked() cannot.
+    check("old menu geometry overlapped (regression documented)",
+      !UiLayout.linesDisjoint(20.75f+3.4f*0.36f,3.4f,23.5f,2.6f));
+    float[] aspects={4f/3f,16f/9f,20f/9f};
+    for(float aspect:aspects){
+      for(List<UiLayout.Btn> scr:UiLayout.allScreens())
+        for(UiLayout.Btn b:scr){
+          if(b.subtitle.length()==0)continue;
+          float rectHU=b.h*100f; // U = min(W,H)/100, landscape: 1U = H/100
+          float titleSize=Math.min(3.4f,rectHU*0.34f);
+          float[] st=UiLayout.stacked(rectHU,titleSize,Math.min(2.5f,titleSize*0.74f));
+          check("subtitle disjoint "+b.action+" @"+aspect,
+            UiLayout.linesDisjoint(st[0],st[2],st[1],st[3]));
+          check("subtitle inside card "+b.action+" @"+aspect,
+            st[0]-st[2]*UiLayout.ASCENT>=0&&st[1]+st[3]*UiLayout.DESCENT<=rectHU+0.001f);
+          // subtitle width fits card (0.52em avg char estimate, shrink rule in btn())
+          float cardWU=b.w*aspect*100f;
+          check("subtitle width fits "+b.action+" @"+aspect,
+            b.subtitle.length()*0.52f*st[3]<=cardWU*1.15f);
+        }
+    }
+    check("menu mode cards carry subtitles",
+      UiLayout.menu().stream().filter(b->b.subtitle.length()>0).count()==4);
+    // every manual title+subtitle pair on other screens (baselines/sizes in U units)
+    float[][] pairs={
+      {8.5f,5.6f,12.8f,2.7f},   // header title/sub
+      {24.5f,5f,28.8f,2.7f},    // picker title/sub
+      {63.5f,10.5f,73.8f,6.5f},   // splash TAG ARENA / A R
+      {73.8f,6.5f,79.8f,2.9f},  // splash A R / credit
+      {49.5f,7.2f,57.2f,5f},      // hero TAG ARENA / A R
+      {64.5f,4.2f,69f,2.9f},    // hero name / level
+      {42f,6.2f,47.5f,3f},      // name setup title/sub
+      {47.5f,5.2f,52.5f,3.6f},  // profile name / level
+      {26.5f,5f,31f,2.9f},      // profile QR name / level-id
+      {10.5f,5.8f,15.5f,2.7f},  // public title/sub
+      {14f,5.6f,21f,2.8f},      // practice title/sub
+      {14f,5.2f,22f,3f},        // connect title/first line
+      {20f,11f,27f,3.6f},       // result VICTORY / mode
+      {39f,4.2f,47f,3.6f}};     // scoreboard / first row
+    for(int i=0;i<pairs.length;i++)
+      check("title/sub pair disjoint #"+i,
+        UiLayout.linesDisjoint(pairs[i][0],pairs[i][1],pairs[i][2],pairs[i][3]));
+    // stacked rows (friends/chat/weapon) disjoint at their real row heights
+    for(float rowH:new float[]{10.5f,11.5f,9.5f}){
+      float[] st=UiLayout.stacked(rowH,3.8f,2.7f);
+      check("stacked row disjoint h="+rowH,UiLayout.linesDisjoint(st[0],st[2],st[1],st[3])
+        &&st[1]+st[3]*UiLayout.DESCENT<=rowH+0.001f);}
+    // bottom-nav UPDATE label readable at every aspect (shrink rule estimate)
+    for(float aspect:aspects){
+      float cardWU=0.125f*aspect*100f,size=Math.min(3.4f,9.5f*0.34f);
+      float tw="UPDATE v2.4.0".length()*0.58f*size;
+      if(tw>cardWU*0.92f)size*=cardWU*0.92f/tw;
+      check("update label fits readable @"+aspect,size>=2.0f);}
+
+    // ---- v2.2.1: auto-generated names practically unique for everyone ----
+    Set<String> gen=new HashSet<String>();boolean genFormat=true;
+    for(int i=0;i<100000;i++){String n=ProfileSocial.generatedName(new Random());
+      gen.add(n);if(!ProfileSocial.isGeneratedName(n)||ProfileSocial.isCommonDefaultName(n)
+        ||n.length()>18)genFormat=false;}
+    check("100k generated names all unique",gen.size()==100000);
+    check("generated name format codename+8 suffix",genFormat);
+    check("generated name never bare common",
+      !ProfileSocial.isGeneratedName("hasan")&&ProfileSocial.isCommonDefaultName("hasan")
+      &&ProfileSocial.isCommonDefaultName("Shahriar")&&ProfileSocial.isCommonDefaultName("Player"));
+    check("old generated format recognised",ProfileSocial.isGeneratedName("Viper-1234"));
+    // chosen names never overwritten; unchosen defaults replaced
+    check("chosen name untouched",!ProfileSocial.shouldReplaceWithGenerated("hasan",true)
+      &&!ProfileSocial.shouldReplaceWithGenerated("Viper-1234",true)
+      &&!ProfileSocial.shouldReplaceWithGenerated("MyCoolName",true));
+    check("unchosen default replaced",ProfileSocial.shouldReplaceWithGenerated("hasan",false)
+      &&ProfileSocial.shouldReplaceWithGenerated("Viper-1234",false)
+      &&ProfileSocial.shouldReplaceWithGenerated("",false)
+      &&ProfileSocial.shouldReplaceWithGenerated("Player",false));
+    check("unchosen custom-looking kept only if chosen",
+      ProfileSocial.shouldReplaceWithGenerated("Nova-ABCDEFGH",false)
+      &&!ProfileSocial.shouldReplaceWithGenerated("Nova-ABCDEFGH",true));
+    // duplicate display names inside one room get distinguishing suffix
+    List<String> ddNames=ProfileSocial.dedupeDisplayNames(
+      Arrays.asList("hasan","Rahim","Hasan","hasan",""));
+    check("in-room dedupe suffixes",ddNames.get(0).equals("hasan")&&ddNames.get(1).equals("Rahim")
+      &&ddNames.get(2).equals("Hasan (2)")&&ddNames.get(3).equals("hasan (3)")&&ddNames.get(4).equals("Player"));
+    check("opponent dedupe 1v1",ProfileSocial.dedupeOpponentName("hasan","Hasan").equals("Hasan (2)")
+      &&ProfileSocial.dedupeOpponentName("hasan","Rahim").equals("Rahim")
+      &&ProfileSocial.dedupeOpponentName("hasan","").equals("Opponent"));
+    check("version 2.3.0 for update check",UpdateLogic.CURRENT_VERSION.equals("2.3.0")
+      &&UpdateLogic.isNewer("v2.4.0","2.2.0")&&UpdateLogic.isNewer("v2.4.0","2.2.1"));
+
+    // ---- v2.3: exhaustive arsenal, browser, effects, ammo ----
+    Set<String> wnames=new HashSet<String>();for(Weapons.W w:Weapons.ALL)wnames.add(w.name);
+    check("unique weapon names",wnames.size()==Weapons.ALL.size());
+    int catSum=0;for(String c:Weapons.CATEGORIES)if(!c.equals("ALL"))catSum+=Weapons.countIn(c);
+    check("category counts sum to arsenal",catSum==Weapons.ALL.size());
+    for(String c:Weapons.CATEGORIES)check("category populated "+c,Weapons.countIn(c)>=(c.equals("ALL")?100:3));
+    String[] mustHave={"katana","axe","spear","mace","dagger","bow","crossbow","slingshot","musket",
+      "flintlock","pistol","revolver","smg","ar","sniper","dmr","shotgun","lmg","minigun","grenade",
+      "missile","mortar","flame","railgun","laser","freeze","emp_gun","frag_grenade","smoke_grenade",
+      "flash_grenade","incendiary","throwing_knives","taser","pdw","gpmg","hmg","rpg","atgm","manpads",
+      "ak_style_rifle","m16_style_rifle","bolt_sniper","sawed_off","plasma_rifle","cryo_cannon"};
+    boolean allPresent=true;for(String id:mustHave)if(!ids.contains(id))allPresent=false;
+    check("every weapon family present",allPresent);
+    check("search filters",Weapons.filter("ALL","katana").size()==1
+      &&Weapons.filter("SNIPERS","").size()==Weapons.countIn("SNIPERS")
+      &&Weapons.filter("ALL","zzzznope").isEmpty()
+      &&Weapons.filter("MELEE","sword").size()>=1);
+    check("paging covers arsenal",UiLayout.weaponPages(Weapons.ALL.size())==10
+      &&UiLayout.weaponPage(Weapons.ALL,9).size()==3
+      &&UiLayout.weaponPage(Weapons.ALL,99).size()==3);
+    Set<String> kinds=new HashSet<String>(),effects=new HashSet<String>();
+    for(Weapons.W w:Weapons.ALL){kinds.add(w.kind.name());effects.add(w.effect);}
+    check("all firing kinds used",kinds.size()==9);
+    check("all effects used",effects.containsAll(Arrays.asList(
+      "none","burn","stun","emp","knockback","slow","smoke","flash")));
+    // every weapon: sane stats, damages, reloads, generous ammo, kill-refill
+    int[] allMag=new int[Weapons.ALL.size()],allRes=new int[Weapons.ALL.size()];
+    for(int i=0;i<Weapons.ALL.size();i++){Weapons.W w=Weapons.ALL.get(i);
+      check("stats sane "+w.id,w.dmg>0&&w.rpm>0&&w.mag>0&&w.range>0&&w.reloadSec>=0
+        &&w.category.length()>0&&w.desc.length()>0);
+      float d=Math.min(10f,w.range*0.8f);
+      check("damages "+w.id,GameLogic.damage(w,d,false)>0||w.splash>0);
+      int[] rr=GameLogic.reload(0,Math.max(w.reserve,w.mag),w.mag);
+      check("reloads "+w.id,w.kind==Weapons.Kind.MELEE||rr[0]==Math.min(w.mag,Math.max(w.reserve,w.mag)));
+      check("ammo generous "+w.id,w.kind==Weapons.Kind.MELEE||w.reserve>=w.mag*4);
+      allMag[i]=0;allRes[i]=0;}
+    GameLogic.refillAllAmmo(allMag,allRes);
+    boolean refillAll=true;
+    for(int i=0;i<Weapons.ALL.size();i++){Weapons.W w=Weapons.ALL.get(i);
+      if(allMag[i]!=w.mag||allRes[i]<w.reserve)refillAll=false;}
+    check("kill-refill covers all 111 weapons",refillAll);
+    check("clampIdx guards saved loadout",GameLogic.clampIdx(999,111)==110
+      &&GameLogic.clampIdx(-3,111)==0&&GameLogic.clampIdx(3,111)==3);
+    // browser layout: cats/tools/cards never overlap, on-screen at all aspects
+    List<UiLayout.Btn> browser=new ArrayList<UiLayout.Btn>();
+    browser.addAll(UiLayout.weaponCats());browser.addAll(UiLayout.weaponTools());
+    browser.addAll(UiLayout.weaponPage(Weapons.ALL,0));
+    boolean browserOk=true;
+    for(UiLayout.Btn b:browser){
+      if(b.x<0||b.y<0||b.x+b.w>1.001f||b.y+b.h>1.001f)browserOk=false;
+      for(UiLayout.Btn o:browser)if(o!=b
+        &&b.x<o.x+o.w-0.001f&&o.x<b.x+b.w-0.001f&&b.y<o.y+o.h-0.001f&&o.y<b.y+b.h-0.001f)browserOk=false;}
+    check("weapon browser zero overlap/on-screen",browserOk);
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

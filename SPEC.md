@@ -186,3 +186,32 @@ He reported, and every item must be root-cause fixed and regression-tested:
    manual code always works).
 - Fold into v2.2.0 (supersedes unpublished v2.1.0 release), same key/package, only latest
   APK; publish GitHub, delete v2.0.0 release after. Phone-only paths labelled untested.
+
+## v2.2.1 fix 2026-12-20 (Shahriar's screenshot)
+1. Menu mode buttons: title text overlaps subtitle text (AUTO PUBLIC / "Anyone can join",
+   PRACTICE vs BOTS / "Hologram bots") on his phone. Fix button title+subtitle layout with
+   real text metrics and spacing; audit EVERY button/card with title+subtitle on all screens
+   at phone aspect ratios — zero overlap, verified by layout tests using actual font metrics
+   assumptions + generous line spacing. His screenshot is the reference; match that layout.
+2. Auto-generated player names must never be the same for anyone: generated name includes a
+   high-entropy unique suffix (e.g. codename + random code) so collisions are practically
+   impossible; if a duplicate name appears in the same room/public match, auto-append a
+   distinguishing suffix in that match. Honest note: without a database there is no global
+   name registry, so uniqueness comes from the random suffix, not a server check.
+- Ship v2.2.1 same key/package, only latest APK; publish GitHub, delete v2.2.0 after.
+  In-game update check must find v2.2.1 from v2.2.0.
+
+- Real app size (Shahriar 2026-12-20): APK in KB looks suspicious/virus-like to people.
+  Grow to a believable real-game size ONLY with genuine assets, never fake padding:
+  high-resolution logo/splash/menu artwork, rich bundled sound effects + music tracks,
+  detailed weapon/enemy/environment artwork and animation frames, quality fonts if licensed.
+  Target a natural few-MB APK (roughly 5–15 MB) where every byte is used by the game;
+  keep performance smooth and install-over updates working. Report final size + breakdown.
+
+- ALL weapons (Shahriar 2026-12-20): every weapon type in the world, new and old —
+  historical melee (sword, katana, axe, spear, mace, dagger, bow, crossbow, slingshot,
+  musket, flintlock), pistols/revolvers, SMGs, assault/battle rifles, sniper/DMR,
+  shotguns, LMGs/minigun, grenade/rocket/missile launchers, mortars, flamethrower,
+  railgun/laser/plasma/freeze/emp futuristic, grenades (frag/smoke/flash/incendiary),
+  throwing knives, taser/stun. Target 60+ functional weapons, categorised weapon
+  browser/wheel with search, each with distinct stats/effects/sound, all tested firing.
