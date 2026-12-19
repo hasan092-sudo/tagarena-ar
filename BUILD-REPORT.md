@@ -1,3 +1,78 @@
+# TagArena AR v2.4.0 — Build Report (2026-12-20)
+
+APK: `TagArenaAR-v2.4.apk` — 15,446,740 bytes (~14.7 MB; grew from 5.1 MB because of the
+real WebRTC native library, ARM only), package `com.shahriar.tagarena`, version 2.4.0
+(code 8), min Android 8.0 (API 26), target API 34, landscape.
+SHA-256: `7071e216f5902daaca32927005b1d18345f2ebc2f3b1f0a6ee57b1a2e384a862`.
+Same signing certificate as v1.0–v2.3 (SHA-256 `b0fa828b…a6e5e`, verified identical on
+v2.3/v2.4 APKs; v2+v3 schemes verify) — installs over v2.3.0 keeping data.
+Keystore/password local only, never uploaded/printed. NOT uploaded to GitHub by the
+builder — parent publishes v2.4.0 and deletes v2.3.0. Old APK/intermediates deleted.
+
+## Skills used (named proof)
+`gamedev-game-ui-ux`, `ui-ux-pro-max`, `ui_design_impeccable`, `mobile-design-android`
+(HUD declutter/MORE cluster, lobby, overlap audits); `gamedev-camera-systems`,
+`gamedev-godot-multiplayer` (camera/lobby patterns); `android-emulator-testing`,
+`android_app_release_acceptance_gate` (JVM audits here — no KVM in VM — phone-only
+paths labelled untested). Downloaded: WebRTC Android library
+`io.github.webrtc-sdk:android:144.7559.15` from Maven Central (official WebRTC SDK
+packaging) — audited contents (classes.jar + jni .so only, no agent-config/hooks),
+ARM ABIs only shipped. No genuinely better camera/AR/lobby *skill* was found in the
+installed catalog search, so no skill download.
+
+## Flat-green room — root cause and fix
+v2.3 `drawGame()` painted two OPAQUE green rectangles with PorterDuff SCREEN over the
+whole GameView canvas. SCREEN only blends inside that canvas; the camera TextureView
+is a separate view behind it, so opaque green simply covered the real room (night
+AUTO triggered it in a dim room). Fix: night overlay alpha hard-capped translucent
+(`CameraLogic.MAX_NIGHT_OVERLAY_ALPHA=64`, tested), tint via preview RenderEffect,
+transparent GameView, centre-crop preview transform, real frame callbacks, honest
+camera-off reason + RETRY CAMERA + labelled fallback. Live camera is the background
+in Practice / Same Room / Friend Far / Public.
+
+## Lobby + player count
+Host selects 2/4/6/8 TOTAL players. Honest architecture: transport is 1v1 humans, so
+online = 2 humans + host-simulated bot-fill (BOTSTATE/HITBOT sync), practice = you +
+1–7 bots; selector is never dead, larger online-human counts are roadmap and labelled
+in the lobby. Teams, bot-fill toggle, ready states, host START, auto-start toggle
+default OFF (joining alone never starts — state machine unit-tested), invite/share +
+paste-reply from lobby, rematch returns to lobby. Working Friend Far relay / friend
+add / rematch / kill-refill / duel-reset / victory paths preserved + regression tests.
+
+## Live Room (opponent's real room) + surround + dual camera + battery
+WebRTC video-only (no mic), signalling chunked over existing ephemeral relay/direct
+channel, STUN only; NAT failure = clear reason + retry + hologram fallback, never fake.
+Explicit per-match consent BOTH sides, persistent "YOUR CAMERA IS LIVE" indicator,
+one-tap CAMERA OFF, streams only in joined lobby/match, paused in background.
+Surround: widest back lens (ultrawide when present) + front camera concurrently where
+Camera2 concurrent sets allow (else clear single-camera message); viewer gyro/drag
+look-around, compass with coverage %, hatched honest side gaps, front sector =
+behind him fullscreen. Person-detection hit zones run on the feed (low-rate analysis).
+Battery: start 640x360@15/400kbps, adaptive step up/down by battery/thermal/charging
+with notice, QUALITY picker AUTO/SAVER/BALANCED/MAX, hardware encoding, front PiP
+640x360@15, no camera/encoder outside match/background. Honest note in lobby/HUD.
+
+## HUD/visuals
+Primary FIRE/AIM/dodge/RELOAD/SWITCH/WEAPONS/COVER/SHIELD/SCAN/GRENADE/CHAT/PAUSE/MORE;
+secondary CROUCH/DECOY/PING/NIGHT/TYPE/DUAL CAM/QUALITY/LIVE ROOM/CAMERA OFF in MORE
+cluster. Single-line deduped feed in its own zone, score/timer/banner disjoint zones
+(tested), dynamic scoreboard rows (up to 7 bots), shaded 3D-look crate/barrel/pillar/
+barrier (no wireframe labels), hologram soldier with ground ring, person overlay with
+name/HP on real opponent/feed.
+
+## Tests
+4,361 JVM checks pass, 0 fail (was 3,772). New: lobby state machine, camera layering,
+HUD zones, live-room consent/signalling chunking/pan, battery quality steps,
+concurrent-lens selection, surround sector/coverage/gaps. No-dead-options audit:
+172 actions, none missing. Overlap audits all screens/aspects/scales pass.
+
+## Honest untested (needs Shahriar's phones)
+Real camera/person detection, two-phone WebRTC live room (NAT/bandwidth), dual
+front+back concurrent capture, surround look-around, battery drain/thermal behaviour,
+lobby with second phone, online bot-fill sync, gyro pan, torch, sound/vibration, FPS —
+all untested on his iQOO Neo10 until he confirms. JVM tests prove logic only.
+
+---
 # TagArena AR v2.3.0 — Build Report (2026-12-20)
 
 APK: `TagArenaAR-v2.3.apk` — 5,362,158 bytes (~5.1 MB), package `com.shahriar.tagarena`,

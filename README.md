@@ -16,6 +16,28 @@ direct connection. Nothing is stored on a server.
 - **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
   no-internet state with retry instead of hanging.
 
+## What's new in v2.4.0 — LIVE ROOM, lobby, dual camera
+- **Live Room (Friend Far / Auto Public):** with BOTH players' explicit consent you see
+  your opponent's **actual room live** (WebRTC video, phone-to-phone, signalling over the
+  existing ephemeral relay — nothing stored, no database), and he sees yours. He can prop
+  his phone still: back/ultrawide camera = his front/sides, front camera = behind him.
+  **Turn your own phone (gyro) or drag to look around** his place; a compass shows which
+  direction you face and honest hatched **gaps** at the sides (front+back are opposite —
+  seamless 360 needs a 360 camera). Persistent "YOUR CAMERA IS LIVE" indicator, one-tap
+  CAMERA OFF, never streams outside a lobby/match you joined. If NAT/network blocks video:
+  clear reason + retry + hologram fallback — never a fake live room.
+- **Dual camera + battery:** front+back concurrently where the phone supports it
+  (front = player PiP + stream), clear single-camera fallback otherwise. Adaptive
+  quality (starts 640x360@15, steps up only on good battery/thermal, steps down with a
+  notice on low battery/heat), hardware encoding, QUALITY picker (AUTO/SAVER/BALANCED/MAX),
+  no camera/encoder in background. Dual camera + video still drain more than hologram mode.
+- **Lobby + player count:** host picks 2/4/6/8 total players (2 online + bot-fill,
+  practice = you + bots), teams shown, ready states, host START — joining alone never
+  starts (auto-start optional, default OFF). Rematch returns to the lobby.
+- **Real camera everywhere:** live preview is the background in all modes; night vision
+  only tints it. Decluttered HUD (MORE cluster), single-line feed, no overlapping
+  timer/banner/scoreboard, realistic shaded cover objects.
+
 ## Features
 
 - **111 weapons** — every weapon family and era: historical melee (katana, axe, spear,

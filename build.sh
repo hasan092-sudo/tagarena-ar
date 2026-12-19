@@ -10,7 +10,7 @@ rm -rf build && mkdir -p build/classes build/dex build/res
 echo "== unit tests =="
 javac -encoding UTF-8 -d build/test-classes src/com/shahriar/tagarena/Weapons.java src/com/shahriar/tagarena/GameLogic.java \
   src/com/shahriar/tagarena/UiLayout.java src/com/shahriar/tagarena/HudLayout.java \
-  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java src/com/shahriar/tagarena/SocialSync.java src/com/shahriar/tagarena/QrCode.java tests/TestMain.java
+  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java src/com/shahriar/tagarena/SocialSync.java src/com/shahriar/tagarena/QrCode.java src/com/shahriar/tagarena/MatchLobby.java src/com/shahriar/tagarena/CameraLogic.java src/com/shahriar/tagarena/LiveRoomLogic.java src/com/shahriar/tagarena/BatteryLogic.java src/com/shahriar/tagarena/SurroundLogic.java tests/TestMain.java
 java -cp build/test-classes com.shahriar.tagarena.TestMain | tee build/test-output.txt
 echo "== no-dead-options: every UiLayout action handled in MainActivity =="
 python3 - <<'PY'
@@ -20,18 +20,25 @@ main=pathlib.Path("src/com/shahriar/tagarena/MainActivity.java").read_text()
 actions=set(re.findall(r'new Btn\("([a-z_]+)"',ui))
 missing=[a for a in sorted(actions) if f'"{a}"' not in main and not a.startswith("weapon_") and not a.startswith("public_join_") and not a.startswith("hudctl_") and not a.startswith("picker_") and not a.startswith("friend_invite_") and not a.startswith("friend_remove_") and not a.startswith("friend_chat_") and not a.startswith("chat_open_")]
 # weapon_* handled via startsWith; in-game actions:
-ingame=["fire","aim","reload","switch","wheel","grenade","grenade_type","scan","pickup","chat","pause","joystick","cover","crouch","shield","decoy","ping_marker","auto_public","public_refresh","public_host_now","hud_editor","hud_done","night","night_toggle","set_night_mode","set_night_red","set_torch","hud_reset","hud_left","dm_time","help_page","profile","friends","update_check","chat_list","chat_back","back_profile","profile_qr","qr_share","chat_invite","chat_remove","update_now","update_install","name_enter","name_skip","profile_name","profile_avatar_icon","profile_avatar_color","profile_share","profile_copy","profile_import","friend_add","friend_share_mine","set_sensitivity","picker_close","picker_minus","picker_plus"]
+ingame=["live_room","cam_off","dual_cam","quality","lobby_botfill","lobby_autostart","lobby_ready","lobby_start","more","camera_retry","fire","aim","reload","switch","wheel","grenade","grenade_type","scan","pickup","chat","pause","joystick","cover","crouch","shield","decoy","ping_marker","auto_public","public_refresh","public_host_now","hud_editor","hud_done","night","night_toggle","set_night_mode","set_night_red","set_torch","hud_reset","hud_left","dm_time","help_page","profile","friends","update_check","chat_list","chat_back","back_profile","profile_qr","qr_share","chat_invite","chat_remove","update_now","update_install","name_enter","name_skip","profile_name","profile_avatar_icon","profile_avatar_color","profile_share","profile_copy","profile_import","friend_add","friend_share_mine","set_sensitivity","picker_close","picker_minus","picker_plus"]
 missing+= [a for a in ingame if f'"{a}"' not in main]
 print("actions checked:",len(actions)+len(ingame),"missing:",missing)
 sys.exit(1 if missing else 0)
 PY
 echo "== compile app =="
-javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" -d build/classes src/com/shahriar/tagarena/*.java
-$BT/d8 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class
+# WebRTC (io.github.webrtc-sdk:android 144.7559.15, Maven Central) — ARM libs only
+mkdir -p build/webrtc && cd build/webrtc && unzip -oq ../../libs/webrtc.aar classes.jar \
+  "jni/arm64-v8a/*" "jni/armeabi-v7a/*" && cd ../..
+javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR:build/webrtc/classes.jar" -d build/classes src/com/shahriar/tagarena/*.java
+$BT/d8 --min-api 26 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class build/webrtc/classes.jar
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml -A assets build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 7 --version-name 2.3.0
-cd build/dex && zip -q ../unsigned.apk classes.dex && cd ../..
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 8 --version-name 2.4.0
+cd build/dex && zip -q ../unsigned.apk classes*.dex && cd ../..
+mkdir -p build/lib/arm64-v8a build/lib/armeabi-v7a
+cp build/webrtc/jni/arm64-v8a/*.so build/lib/arm64-v8a/
+cp build/webrtc/jni/armeabi-v7a/*.so build/lib/armeabi-v7a/
+cd build && zip -q unsigned.apk lib/arm64-v8a/*.so lib/armeabi-v7a/*.so && cd ..
 $BT/zipalign -f 4 build/unsigned.apk build/aligned.apk
 if [ ! -f tagarena.keystore ]; then
   PASS=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)
@@ -42,8 +49,8 @@ if [ ! -f tagarena.keystore ]; then
 fi
 PASS=$(cat .keystore-pass)
 $BT/apksigner sign --ks tagarena.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out TagArenaAR-v2.3.apk build/aligned.apk
-$BT/apksigner verify --verbose TagArenaAR-v2.3.apk | head -5
+  --out TagArenaAR-v2.4.apk build/aligned.apk
+$BT/apksigner verify --verbose TagArenaAR-v2.4.apk | head -5
 cp build/test-output.txt test-output.txt
 rm -rf build
-ls -lh TagArenaAR-v2.3.apk
+ls -lh TagArenaAR-v2.4.apk

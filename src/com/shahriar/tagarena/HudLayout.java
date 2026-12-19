@@ -24,7 +24,7 @@ public final class HudLayout {
     {"shield","SHIELD",0.375f,0.935f,4.4f,2.7f,false},
     {"decoy","DECOY",0.465f,0.935f,4.4f,2.7f,false},
     {"scan","SCAN FLOOR",0.600f,0.935f,9.5f,2.8f,false},
-    {"grenade_type","TYPE",0.820f,0.330f,5.2f,2.8f,false},
+    {"grenade_type","TYPE",0.700f,0.215f,5.2f,2.8f,false},
     {"grenade","GRENADE",0.820f,0.415f,5.2f,2.8f,false},
     {"wheel","WEAPONS",0.935f,0.415f,5.2f,2.8f,false},
     {"switch","SWITCH",0.820f,0.500f,5.2f,2.8f,false},
@@ -32,8 +32,9 @@ public final class HudLayout {
     {"aim","AIM",0.760f,0.760f,6.5f,6.5f,true},
     {"fire","FIRE",0.920f,0.720f,9.5f,9.5f,true},
     {"chat","CHAT",0.940f,0.135f,5.2f,2.7f,false},
-    {"ping_marker","PING",0.940f,0.215f,5.2f,2.7f,false},
-    {"night","NIGHT",0.940f,0.295f,5.2f,2.7f,false},
+    {"more","MORE",0.940f,0.215f,5.2f,2.7f,false},
+    {"ping_marker","PING",0.820f,0.215f,5.2f,2.7f,false},
+    {"night","NIGHT",0.820f,0.295f,5.2f,2.7f,false},
     {"pause","PAUSE",0.042f,0.045f,4.6f,3.0f,false},
   };
 

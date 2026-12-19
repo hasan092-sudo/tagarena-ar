@@ -199,6 +199,44 @@ public final class UiLayout {
     new Btn("quit_match","MAIN MENU",.52f,.825f,.34f,.085f));}
   public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f),
     new Btn("help_page","NEXT PAGE >>",.72f,.90f,.24f,.07f));}
-  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),profileQr(),chatList(),chatThread(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),weaponCats(),weaponTools(),pause(),result(),help(),picker(8),picker(4),pickerStepper());}
+  // v2.4 lobby: host controls size/bot-fill/auto-start + START; guest readies up.
+  public static List<Btn> lobby(boolean host,boolean practice){
+    List<Btn> out=new ArrayList<Btn>();
+    out.add(new Btn("cancel_net","LEAVE",.03f,.03f,.15f,.065f));
+    if(host||practice){
+      for(int i=0;i<MatchLobby.SIZES.length;i++)
+        out.add(new Btn("lobby_size_"+MatchLobby.SIZES[i],MatchLobby.SIZES[i]+" PLAYERS",
+          .545f+i*.112f,.335f,.105f,.07f));
+      out.add(new Btn("mode_elim","ELIMINATION",.545f,.425f,.21f,.065f));
+      out.add(new Btn("mode_dm","DEATHMATCH",.765f,.425f,.21f,.065f));
+      out.add(new Btn("dm_time","MATCH TIME",.545f,.505f,.21f,.06f));
+      if(!practice){
+        out.add(new Btn("lobby_botfill","BOT FILL",.765f,.505f,.21f,.06f));
+        out.add(new Btn("lobby_autostart","AUTO-START",.545f,.58f,.21f,.06f));
+        out.add(new Btn("share_invite","INVITE / SHARE CODE",.765f,.58f,.21f,.06f));
+      }
+      if(!practice)out.add(new Btn("live_room","LIVE ROOM CAMERA",.545f,.655f,.43f,.06f));
+      out.add(new Btn("lobby_start",practice?"START MATCH":"START MATCH (HOST)",.545f,.735f,.43f,.095f));
+    }else{
+      out.add(new Btn("lobby_ready","I AM READY",.545f,.50f,.43f,.09f));
+      out.add(new Btn("share_invite","SHARE ROOM CODE",.545f,.615f,.43f,.07f));
+      out.add(new Btn("live_room","LIVE ROOM CAMERA",.545f,.705f,.43f,.06f));
+    }
+    if(!practice)out.add(new Btn("paste_reply","PASTE REPLY CODE",.545f,.845f,.43f,.06f));
+    return out;}
+  /** v2.4 HUD zones {x,y,w,h} normalized: score, banner, feed, hp, ammo.
+      Feed/banner/timer/scoreboard must never overlap each other or controls. */
+  public static float[][] hudZones(){
+    return new float[][]{
+      {.30f,.012f,.40f,.086f},   // score + mode/timer pill
+      {.30f,.108f,.40f,.075f},   // round banner pill (below score, never over it)
+      {.025f,.292f,.30f,.045f},  // single-line feed (below HP/armor, clear of joystick)
+      {.025f,.215f,.24f,.033f},  // HP bar
+      {.700f,.900f,.185f,.078f}};// ammo panel
+  }
+  public static boolean rectsDisjoint(float[] a,float[] b){
+    return a[0]+a[2]<=b[0]+0.001f||b[0]+b[2]<=a[0]+0.001f
+        ||a[1]+a[3]<=b[1]+0.001f||b[1]+b[3]<=a[1]+0.001f;}
+  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),profileQr(),chatList(),chatThread(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),weaponCats(),weaponTools(),pause(),result(),help(),picker(8),picker(4),pickerStepper(),lobby(true,false),lobby(false,false),lobby(true,true));}
   public static Btn hitTest(List<Btn> btns,float nx,float ny){for(Btn b:btns)if(b.hit(nx,ny))return b;return null;}
 }

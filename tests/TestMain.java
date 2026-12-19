@@ -137,7 +137,7 @@ public class TestMain{
 
     // ---- v1.1 HUD layout editor model ----
     HudLayout hud=HudLayout.defaults(true);
-    check("hud has all gameplay controls",hud.size()==17&&hud.get("fire")!=null&&hud.get("scan")!=null&&hud.get("joystick")!=null);
+    check("hud has all gameplay controls",hud.size()==18&&hud.get("fire")!=null&&hud.get("scan")!=null&&hud.get("joystick")!=null);
     for(float aspect:new float[]{16f/9f,20f/9f,4f/3f}){
       List<String> overlaps=hud.overlappingPairs(aspect,1f);
       check("default HUD no overlaps aspect "+aspect+" "+overlaps,overlaps.isEmpty());
@@ -381,15 +381,15 @@ public class TestMain{
       &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
     check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
       &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
-    check("current version is 2.3.0",UpdateLogic.CURRENT_VERSION.equals("2.3.0"));
-    String ghJson="{\"tag_name\":\"v2.4.0\",\"name\":\"TagArena AR v2.4.0\","
-      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.4.0\","
+    check("current version is 2.4.0",UpdateLogic.CURRENT_VERSION.equals("2.4.0"));
+    String ghJson="{\"tag_name\":\"v2.5.0\",\"name\":\"TagArena AR v2.5.0\","
+      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.5.0\","
       +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
       +"\"assets\":[{\"name\":\"notes.txt\",\"size\":10,\"browser_download_url\":\"https://x/notes.txt\"},"
       +"{\"name\":\"TagArenaAR-v2.2.apk\",\"size\":234567,\"browser_download_url\":"
-      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.4.0/TagArenaAR-v2.2.apk\"}]}";
+      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.5.0/TagArenaAR-v2.2.apk\"}]}";
     UpdateLogic.Release rel=UpdateLogic.parseLatest(ghJson);
-    check("github release parsed",rel!=null&&rel.version().equals("2.4.0")
+    check("github release parsed",rel!=null&&rel.version().equals("2.5.0")
       &&rel.apkUrl.endsWith("TagArenaAR-v2.2.apk")&&rel.apkSize==234567
       &&rel.notes.contains("Better UI")&&UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION));
     check("github no-apk rejected",UpdateLogic.parseLatest("{\"tag_name\":\"v9.0.0\",\"assets\":[]}")==null);
@@ -624,9 +624,149 @@ public class TestMain{
     check("opponent dedupe 1v1",ProfileSocial.dedupeOpponentName("hasan","Hasan").equals("Hasan (2)")
       &&ProfileSocial.dedupeOpponentName("hasan","Rahim").equals("Rahim")
       &&ProfileSocial.dedupeOpponentName("hasan","").equals("Opponent"));
-    check("version 2.3.0 for update check",UpdateLogic.CURRENT_VERSION.equals("2.3.0")
+    check("version 2.4.0 for update check",UpdateLogic.CURRENT_VERSION.equals("2.4.0")
       &&UpdateLogic.isNewer("v2.4.0","2.2.0")&&UpdateLogic.isNewer("v2.4.0","2.2.1"));
 
+    // ---- v2.4 lobby state machine ----
+    MatchLobby lb=new MatchLobby();
+    check("lobby defaults 2P auto-start OFF",lb.size==2&&!lb.autoStart&&lb.botFill);
+    check("cannot start before guest joins",!lb.canStartOnline()&&!lb.start());
+    lb.guestJoin();
+    check("joining alone NEVER starts",!lb.canStartOnline()&&!lb.start()&&!lb.shouldAutoStart());
+    lb.setGuestReady(true);
+    check("ready + auto-start off = host presses START",lb.canStartOnline()&&!lb.shouldAutoStart());
+    check("host start works when ready",lb.start()&&lb.phase==MatchLobby.Phase.STARTED);
+    lb.backToLobby();
+    check("rematch returns to lobby ready reset",
+      lb.phase==MatchLobby.Phase.WAITING&&!lb.guestReady&&lb.guestJoined);
+    lb.autoStart=true;lb.setGuestReady(true);
+    check("auto-start only after READY",lb.shouldAutoStart());
+    lb.guestLeave();check("guest leave blocks start",!lb.guestJoined&&!lb.canStartOnline());
+    for(int sz:MatchLobby.SIZES){lb.setSize(sz);
+      check("size "+sz+" enemy bot-fill",lb.enemyBots()==sz-2);
+      check("size "+sz+" practice bots",lb.practiceBots()==sz-1);
+      check("size "+sz+" total online",lb.totalCombatants(false)==sz);
+      check("size "+sz+" total practice",lb.totalCombatants(true)==sz);}
+    lb.botFill=false;lb.setSize(8);
+    check("bot-fill OFF = honest 1v1",lb.enemyBots()==0&&lb.totalCombatants(false)==2);
+    check("size validity",MatchLobby.validSize(6)&&!MatchLobby.validSize(5));
+    MatchLobby lb2=new MatchLobby();lb2.setSize(6);lb2.botFill=true;
+    String[] typeOut={""};int[] lrr=lb2.applyRemote(lb2.encode("dm",2),typeOut);
+    check("lobby wire encode/decode",lrr!=null&&lrr[0]==6&&lrr[1]==2&&typeOut[0].equals("dm"));
+    check("lobby decode rejects garbage",lb2.applyRemote("GARBAGE",typeOut)==null);
+    check("6P blue team you+2 ally bots",lb2.blueTeam("Shahriar","Ally").size()==3);
+    check("6P red team friend+4 enemy bots",lb2.redTeam("Friend","Enemy").size()==5);
+    // ---- v2.4 camera layering (flat-green root cause) ----
+    check("night overlay can never be opaque",
+      CameraLogic.nightOverlayAlpha(true)<=CameraLogic.MAX_NIGHT_OVERLAY_ALPHA
+      &&CameraLogic.MAX_NIGHT_OVERLAY_ALPHA<128);
+    check("day = zero overlay pure camera",CameraLogic.nightOverlayAlpha(false)==0);
+    check("live camera is background every mode",
+      CameraLogic.showCamera(true,true)&&!CameraLogic.showFallback(true,true));
+    check("fallback only when permission/frames missing",
+      CameraLogic.showFallback(false,true)&&CameraLogic.showFallback(true,false));
+    check("camera denied state",CameraLogic.state(false,false,true,"")==CameraLogic.State.DENIED);
+    check("camera unavailable state",CameraLogic.state(true,false,false,"")==CameraLogic.State.UNAVAILABLE);
+    check("camera live state",CameraLogic.state(true,true,true,"")==CameraLogic.State.LIVE);
+    check("denied shows reason + retry",
+      CameraLogic.fallbackReason(CameraLogic.State.DENIED,"").contains("RETRY"));
+    float[] csx=CameraLogic.cropScale(2400,1080,1280,720);
+    check("preview crop-fill never shrinks",csx[0]>=1f&&csx[1]>=1f);
+    check("feed dedupes duplicates",!CameraLogic.feedAccept("A tagged B","A tagged B",1000,1500));
+    check("feed accepts new line",CameraLogic.feedAccept("A tagged B","C tagged D",1000,1500));
+    // ---- v2.4 HUD zones disjoint ----
+    float[][] zones=UiLayout.hudZones();
+    for(int i=0;i<zones.length;i++)for(int j=i+1;j<zones.length;j++)
+      check("hud zone "+i+" disjoint "+j,UiLayout.rectsDisjoint(zones[i],zones[j]));
+    HudLayout.Control dodge=HudLayout.defaults(true).get("joystick");
+    check("feed above dodge joystick",zones[2][1]+zones[2][3] < dodge.cy-0.10f);
+    check("host lobby controls",UiLayout.lobby(true,false).size()>=10);
+    check("guest lobby controls",UiLayout.lobby(false,false).size()>=3);
+    check("practice lobby controls",UiLayout.lobby(true,true).size()>=8);
+    check("MORE cluster control exists",HudLayout.defaults(true).get("more")!=null);
+    check("old saved HUD gains MORE default",
+      HudLayout.parse("fire:0.5,0.5,1,1",true).get("more")!=null);
+    // ---- v2.4 LIVE ROOM consent/signalling/pan ----
+    LiveRoomLogic lr=new LiveRoomLogic();
+    check("no stream without consent",!lr.canStream(true));
+    lr.setMyConsent(true);
+    check("no stream with one-sided consent",!lr.canStream(true));
+    lr.setPeerConsent(true);
+    check("stream only both consent + in match",lr.canStream(true)&&!lr.canStream(false));
+    lr.cameraOff();
+    check("one-tap camera off stops stream",!lr.canStream(true)&&!lr.myConsent);
+    lr.cameraOnAgain();lr.setMyConsent(true);
+    check("camera back on needs consent again",lr.canStream(true));
+    lr.failed("NAT blocked");
+    check("failure honest status",lr.statusLine("Friend").contains("hologram")
+      &&lr.statusLine("Friend").contains("NAT blocked"));
+    lr.live();check("live status names peer room",lr.statusLine("Rahim").contains("Rahim"));
+    StringBuilder bigSdp=new StringBuilder();for(int i=0;i<5000;i++)bigSdp.append((char)('A'+i%26));
+    java.util.List<String> chunks=LiveRoomLogic.chunkMessages("OFFER",bigSdp.toString());
+    check("SDP chunked for relay",chunks.size()>5);
+    LiveRoomLogic.Reassembler asm=new LiveRoomLogic.Reassembler();String full=null;
+    for(int i=chunks.size()-1;i>=0;i--){String rr2=asm.feed(chunks.get(i));if(rr2!=null)full=rr2;}
+    check("chunks reassemble out of order",full!=null&&full.equals("OFFER|"+bigSdp.toString()));
+    check("reassembler rejects garbage",new LiveRoomLogic.Reassembler().feed("HELLO|x")==null);
+    LiveRoomLogic pan=new LiveRoomLogic();
+    pan.dragPan(10f,10f);check("drag pan clamps",pan.panX>=-1f&&pan.panY>=-1f);
+    pan.resetPan();pan.gyroPan(5f,0f,1f);
+    check("gyro pan clamps",pan.panX<=1f&&pan.panX>0);
+    check("pan translation within overscan",
+      Math.abs(pan.transXFrac())<=(LiveRoomLogic.OVERSCAN-1f)/2f+0.001f);
+    check("feed hit thresholds",LiveRoomLogic.feedHit(0.2f)&&!LiveRoomLogic.feedHit(0.1f)
+      &&LiveRoomLogic.feedHeadHit(0.2f));
+    // ---- v2.4 dual camera + battery quality ----
+    check("saver always low",BatteryLogic.target(BatteryLogic.Picker.SAVER,100,0,true)
+      ==BatteryLogic.Quality.LOW);
+    check("auto starts med on mid battery",BatteryLogic.target(BatteryLogic.Picker.AUTO,50,0,false)
+      ==BatteryLogic.Quality.MED);
+    check("auto high on full battery",BatteryLogic.target(BatteryLogic.Picker.AUTO,90,0,false)
+      ==BatteryLogic.Quality.HIGH);
+    check("low battery steps down",BatteryLogic.target(BatteryLogic.Picker.MAX,10,0,false)
+      ==BatteryLogic.Quality.LOW);
+    check("heat steps down",BatteryLogic.target(BatteryLogic.Picker.MAX,90,3,false)
+      ==BatteryLogic.Quality.LOW);
+    check("charging ignores battery cap",BatteryLogic.target(BatteryLogic.Picker.AUTO,40,0,true)
+      ==BatteryLogic.Quality.HIGH);
+    check("quality steps one level",BatteryLogic.step(BatteryLogic.Quality.LOW,BatteryLogic.Quality.HIGH)
+      ==BatteryLogic.Quality.MED
+      &&BatteryLogic.step(BatteryLogic.Quality.HIGH,BatteryLogic.Quality.LOW)==BatteryLogic.Quality.MED);
+    check("bitrate caps rise with quality",
+      BatteryLogic.maxBitrateKbps(BatteryLogic.Quality.LOW)
+      <BatteryLogic.maxBitrateKbps(BatteryLogic.Quality.HIGH));
+    java.util.Set<java.util.Set<String>> sets=new java.util.HashSet<java.util.Set<String>>();
+    sets.add(new java.util.HashSet<String>(java.util.Arrays.asList("0","1")));
+    check("concurrent pair detected",BatteryLogic.concurrentSupported(sets,"0","1"));
+    check("concurrent missing pair honest",!BatteryLogic.concurrentSupported(sets,"0","2")
+      &&!BatteryLogic.concurrentSupported(null,"0","1"));
+    check("battery note honest",BatteryLogic.BATTERY_NOTE.contains("more battery"));
+    // ---- v2.4 surround coverage/pan/lenses ----
+    check("yaw wraps",SurroundLogic.wrapYaw(190)==-170&&SurroundLogic.wrapYaw(-190)==170);
+    check("sector back centre",SurroundLogic.sector(0,false,true)==SurroundLogic.Sector.BACK);
+    check("sector front behind",SurroundLogic.sector(180,false,true)==SurroundLogic.Sector.FRONT);
+    check("sector side gap honest",SurroundLogic.sector(90,false,true)==SurroundLogic.Sector.GAP_RIGHT
+      &&SurroundLogic.sector(-90,false,true)==SurroundLogic.Sector.GAP_LEFT);
+    check("ultrawide shrinks gap",SurroundLogic.gapDegrees(true,true)
+      <SurroundLogic.gapDegrees(false,true));
+    check("no front = bigger gap",SurroundLogic.coverage(false,false)
+      <SurroundLogic.coverage(false,true));
+    check("coverage never fake 360",SurroundLogic.coverage(true,true)<1f);
+    check("drag turns view",SurroundLogic.dragYaw(0,0.5f)==110f);
+    java.util.List<String[]> cams=new java.util.ArrayList<String[]>();
+    cams.add(new String[]{"0","back","4.2"});
+    cams.add(new String[]{"2","back","1.9"});
+    cams.add(new String[]{"1","front","3.0"});
+    java.util.Set<java.util.Set<String>> conc=new java.util.HashSet<java.util.Set<String>>();
+    conc.add(new java.util.HashSet<String>(java.util.Arrays.asList("2","1")));
+    String[] chosen=SurroundLogic.chooseLenses(cams,conc);
+    check("widest back + front chosen",chosen[0].equals("2")&&chosen[1].equals("1"));
+    conc.clear();conc.add(new java.util.HashSet<String>(java.util.Arrays.asList("0","1")));
+    chosen=SurroundLogic.chooseLenses(cams,conc);
+    check("falls back to concurrent main+front",chosen[0].equals("0")&&chosen[1].equals("1"));
+    conc.clear();chosen=SurroundLogic.chooseLenses(cams,conc);
+    check("no concurrent = single honest",chosen[1]==null&&chosen[0]!=null);
+    check("wide focal detect",SurroundLogic.isWide(1.9f)&&!SurroundLogic.isWide(4.2f));
     // ---- v2.3: exhaustive arsenal, browser, effects, ammo ----
     Set<String> wnames=new HashSet<String>();for(Weapons.W w:Weapons.ALL)wnames.add(w.name);
     check("unique weapon names",wnames.size()==Weapons.ALL.size());

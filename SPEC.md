@@ -215,3 +215,52 @@ He reported, and every item must be root-cause fixed and regression-tested:
   railgun/laser/plasma/freeze/emp futuristic, grenades (frag/smoke/flash/incendiary),
   throwing knives, taser/stun. Target 60+ functional weapons, categorised weapon
   browser/wheel with search, each with distinct stats/effects/sound, all tested firing.
+
+## v2.4 order 2026-12-20 (Shahriar's gameplay video, Friend Far online vs Nova-V3EJSSTZ)
+Proof from video: online Friend Far via relay WORKED, friend added, rounds/kill-refill/
+duel-reset/victory worked. Problems he reported + visible in frames:
+1. Player/environment not REAL: flat green night-vision background replaces the room;
+   real person and surroundings not visible in any mode. Reference video shows the real
+   room through the camera. Fix: live camera preview is the background in ALL modes;
+   night mode only tints/enhances the real camera image, never replaces it with flat
+   colour; real opponent visible + person-detection overlay in Same Room; far/public
+   opponent hologram stands in your real room; clear camera-permission flow + honest
+   fallback only when camera truly unavailable, with reason + retry.
+2. Far Friend auto-starts when one player joins; host cannot select how many players.
+   Fix: lobby with player-count selector (2/4/6/8 as architecture honestly supports),
+   team size, bot-fill option, ready states, host presses START (auto-start optional
+   toggle, default off), invite/share from lobby, rematch returns to lobby.
+3. Visible in video: HUD clutter (too many buttons), feed text overlapping DODGE/button
+   labels and duplicated lines, timer pill covering round banner, scoreboard text
+   overlapping, wireframe labelled boxes (Crate/Pillar/Barrier/Barrel) instead of
+   realistic cover objects, blocky enemy. Fix: clean minimal HUD (secondary actions in
+   a compact expandable cluster), single-line feed clear of controls, realistic cover
+   objects, detailed animated hologram soldier, detailed gun viewmodel, clean scoreboard.
+- Ship v2.4.0 same key/package, only latest APK; publish GitHub, delete v2.3.0 after.
+  Camera/real-person/multiplayer-count phone paths labelled untested until he confirms.
+
+- LIVE opponent room (Shahriar 2026-12-20): in Far Friend, you see the OPPONENT's room
+  live where he actually is — his real surroundings — and turning your phone lets you
+  look around his surroundings; he sees your room the same way. Implement live camera
+  streaming between players (WebRTC video, signalling over existing relay; both players
+  consent with clear camera-on indicator + off switch, hologram fallback when camera off
+  or stream unavailable). Gyro/touch pans around the live feed. Honest limit in UI:
+  a phone camera sees one direction, so you can look around within his camera view and
+  more as he moves/turns his phone; true 360° behind him needs a 360 camera.
+
+- Dual camera + low battery (Shahriar 2026-12-20): while playing, ALL cameras on at the
+  same time through the app (front + back simultaneously — back shows room/opponent,
+  front shows the player), engineered for very low battery drain: adaptive low
+  resolution/FPS for streams, hardware encoding, cameras/encoders off outside matches,
+  battery-saver quality option, thermal/battery-aware quality step-down, honest battery
+  note (dual camera + live streaming always uses more than idle; minimised, not zero).
+  If a phone cannot run front+back together, clear message + single-camera fallback.
+
+- Full-surround camera (Shahriar 2026-12-20): front + back (and ultrawide/telephoto as
+  the phone offers) combined so the whole surroundings are visible; the friend does NOT
+  move his camera — viewer holds his own phone and looks around the friend's place by
+  turning it, without walking around. Implement multi-camera capture of every usable
+  lens, combined surround view with gyro look-around + touch pan, coverage indicator.
+  Honest limit in UI: front+back cover opposite directions; sides between lenses are
+  gaps (ultrawide reduces them) — seamless true 360 needs a 360 camera; never fake the
+  missing sides. Battery rules from dual-camera order still apply.

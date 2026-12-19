@@ -5,7 +5,7 @@ import java.util.regex.*;
     The update itself is the full signed APK installed over the old version by Android,
     which preserves profile/settings/friends/stats. No fake delta patching is claimed. */
 public final class UpdateLogic{
-  public static final String CURRENT_VERSION="2.3.0";
+  public static final String CURRENT_VERSION="2.4.0";
   public static final String LATEST_API="https://api.github.com/repos/hasan092-sudo/tagarena-ar/releases/latest";
   public static final String RELEASES_PAGE="https://github.com/hasan092-sudo/tagarena-ar/releases";
   public static final class Release{
