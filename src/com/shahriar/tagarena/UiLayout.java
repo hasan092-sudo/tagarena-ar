@@ -6,14 +6,52 @@ public final class UiLayout {
   public static final class Btn{public final String action,label;public final float x,y,w,h;
     Btn(String a,String l,float x,float y,float w,float h){action=a;label=l;this.x=x;this.y=y;this.w=w;this.h=h;}
     public boolean hit(float nx,float ny){return nx>=x&&nx<=x+w&&ny>=y&&ny<=y+h;}}
+  // v2.1 premium menu: hero identity panel left (drawn), mode cards right, bottom nav.
   public static List<Btn> menu(){return Arrays.asList(
-    new Btn("auto_public","AUTO PUBLIC ONLINE — PLAY NOW",.22f,.305f,.56f,.085f),
-    new Btn("practice","PRACTICE vs BOTS — OFFLINE, no internet",.22f,.405f,.56f,.08f),
-    new Btn("sameroom","SAME ROOM (no internet needed)",.14f,.50f,.35f,.08f),
-    new Btn("online","FRIEND ONLINE FAR (CODE)",.51f,.50f,.35f,.08f),
-    new Btn("loadout","WEAPONS / LOADOUT",.14f,.595f,.35f,.075f),
-    new Btn("settings","SETTINGS",.51f,.595f,.35f,.075f),
-    new Btn("help","HOW TO PLAY + SAFETY",.22f,.685f,.56f,.07f));}
+    new Btn("auto_public","AUTO PUBLIC  •  ONLINE",.415f,.155f,.545f,.105f),
+    new Btn("practice","PRACTICE vs BOTS  •  OFFLINE",.415f,.275f,.545f,.095f),
+    new Btn("sameroom","SAME ROOM  •  NO INTERNET",.415f,.385f,.265f,.095f),
+    new Btn("online","FRIEND FAR  •  ONLINE",.695f,.385f,.265f,.095f),
+    new Btn("profile","PROFILE",.045f,.845f,.145f,.095f),
+    new Btn("friends","FRIENDS",.205f,.845f,.145f,.095f),
+    new Btn("loadout","WEAPONS",.365f,.845f,.145f,.095f),
+    new Btn("settings","SETTINGS",.525f,.845f,.145f,.095f),
+    new Btn("update_check","UPDATE",.685f,.845f,.145f,.095f),
+    new Btn("help","HELP",.845f,.845f,.115f,.095f));}
+  public static List<Btn> nameSetup(){return Arrays.asList(
+    new Btn("name_enter","TYPE MY NAME",.27f,.52f,.46f,.09f),
+    new Btn("name_skip","USE A GENERATED NAME",.27f,.63f,.46f,.08f));}
+  public static List<Btn> profile(){return Arrays.asList(
+    new Btn("back","BACK",.03f,.03f,.15f,.065f),
+    new Btn("profile_name","PLAYER NAME",.44f,.20f,.50f,.075f),
+    new Btn("profile_avatar_icon","AVATAR ICON",.44f,.29f,.50f,.075f),
+    new Btn("profile_avatar_color","AVATAR COLOUR",.44f,.38f,.50f,.075f),
+    new Btn("profile_share","SHARE MY PROFILE",.44f,.50f,.50f,.085f),
+    new Btn("profile_copy","COPY PROFILE CODE",.44f,.60f,.24f,.075f),
+    new Btn("friends","MY FRIENDS",.70f,.60f,.24f,.075f),
+    new Btn("profile_import","IMPORT A PROFILE CODE",.44f,.69f,.50f,.075f));}
+  public static List<Btn> friends(){return Arrays.asList(
+    new Btn("back","BACK",.03f,.03f,.15f,.065f),
+    new Btn("friend_add","ADD FRIEND (PASTE CODE)",.56f,.115f,.40f,.075f),
+    new Btn("friend_share_mine","SHARE MY CODE",.56f,.205f,.40f,.075f),
+    new Btn("profile","MY PROFILE",.56f,.295f,.40f,.075f));}
+  public static List<Btn> update(){return Arrays.asList(
+    new Btn("back","BACK",.03f,.03f,.15f,.065f),
+    new Btn("update_now","CHECK FOR UPDATE",.27f,.70f,.46f,.09f),
+    new Btn("update_install","DOWNLOAD + INSTALL UPDATE",.27f,.70f,.46f,.09f));}
+  // Picker sheet: up to 8 option rows + close (options drawn by MainActivity).
+  public static List<Btn> picker(int optionCount){
+    List<Btn> out=new ArrayList<Btn>();
+    int cols=optionCount>5?2:1; int rows=(optionCount+cols-1)/cols;
+    float w=cols==2?.30f:.44f, x0=cols==2?.185f:.28f, y0=.30f, h=Math.min(.085f,.48f/Math.max(1,rows));
+    for(int i=0;i<optionCount;i++){int c=i%cols,r=i/cols;
+      out.add(new Btn("picker_"+i,"",x0+c*(w+.03f),y0+r*(h+.014f),w,h));}
+    out.add(new Btn("picker_close","CLOSE",.40f,.845f,.20f,.07f));
+    return out;}
+  public static List<Btn> pickerStepper(){return Arrays.asList(
+    new Btn("picker_minus","−",.30f,.44f,.13f,.11f),
+    new Btn("picker_plus","+",.57f,.44f,.13f,.11f),
+    new Btn("picker_close","DONE",.40f,.845f,.20f,.07f));}
   public static List<Btn> publicLobby(){return Arrays.asList(
     new Btn("mode_elim","TEAM ELIMINATION",.14f,.20f,.35f,.065f),
     new Btn("mode_dm","DEATHMATCH",.51f,.20f,.35f,.065f),
@@ -47,14 +85,16 @@ public final class UiLayout {
     new Btn("paste_reply","PASTE FRIEND REPLY CODE",.27f,.66f,.46f,.07f),
     new Btn("cancel_net","CANCEL",.27f,.76f,.46f,.07f));}
   public static List<Btn> settings(){return Arrays.asList(
-    new Btn("set_name","PLAYER NAME",.14f,.20f,.72f,.07f),
-    new Btn("set_fireside","FIRE BUTTON SIDE",.14f,.42f,.35f,.07f),
+    new Btn("set_name","PLAYER NAME",.14f,.185f,.72f,.065f),
+    new Btn("set_sensitivity","AIM SENSITIVITY",.14f,.262f,.72f,.065f),
+    new Btn("set_fireside","FIRE BUTTON SIDE",.14f,.415f,.35f,.07f),
     new Btn("set_sound","SOUND",.51f,.42f,.35f,.07f),
     new Btn("set_vibrate","VIBRATION",.14f,.52f,.35f,.07f),
     new Btn("set_shake","SCREEN SHAKE",.51f,.52f,.35f,.07f),
     new Btn("set_gyro","GYRO AIM",.14f,.62f,.35f,.07f),
     new Btn("set_person","PERSON DETECT (beta)",.51f,.62f,.35f,.07f),
-    new Btn("hud_editor","HUD LAYOUT EDITOR — DRAG BUTTONS",.14f,.695f,.72f,.065f),
+    new Btn("hud_editor","HUD LAYOUT EDITOR — DRAG BUTTONS",.14f,.695f,.35f,.065f),
+    new Btn("update_check","CHECK FOR UPDATE",.51f,.695f,.35f,.065f),
     new Btn("next_settings","MORE OPTIONS >>",.27f,.775f,.46f,.075f),
     new Btn("back","BACK",.03f,.03f,.16f,.06f));}
   public static List<Btn> settings2(){return Arrays.asList(
@@ -102,6 +142,6 @@ public final class UiLayout {
     new Btn("quit_match","MAIN MENU",.52f,.825f,.34f,.085f));}
   public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f),
     new Btn("help_page","NEXT PAGE >>",.72f,.90f,.24f,.07f));}
-  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),pause(),result(),help());}
+  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),pause(),result(),help(),picker(8),picker(4),pickerStepper());}
   public static Btn hitTest(List<Btn> btns,float nx,float ny){for(Btn b:btns)if(b.hit(nx,ny))return b;return null;}
 }

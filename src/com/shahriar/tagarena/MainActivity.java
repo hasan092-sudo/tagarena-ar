@@ -2,14 +2,21 @@ package com.shahriar.tagarena;
 import android.app.*;import android.content.*;import android.content.pm.PackageManager;
 import android.graphics.*;import android.hardware.*;import android.hardware.camera2.*;
 import android.media.*;import android.os.*;import android.view.*;import android.widget.*;
-import java.util.*;
+import java.util.*;import java.io.*;import java.net.*;
 public class MainActivity extends Activity implements SensorEventListener {
-  enum Screen{SPLASH,MENU,PUBLIC,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT,HUD_EDITOR}
+  enum Screen{SPLASH,NAME_SETUP,MENU,PROFILE,FRIENDS,UPDATE,PUBLIC,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT,HUD_EDITOR}
   Screen screen=Screen.SPLASH; long splashAt=System.currentTimeMillis(); boolean paused=false;
   GameView view; TextureView tex; SharedPreferences prefs;
   Bitmap logoBmp; boolean logoTried=false;
   // settings
-  String playerName="Shahriar"; float sensitivity=1f; boolean fireRight=true,soundOn=true,vibrateOn=true,shakeOn=true,gyroOn=false,personDetect=true;
+  String playerName="Player";String playerId="";boolean nameSet=false;int avatarIcon=0,avatarColor=0;
+  List<ProfileSocial.Profile> friends=new ArrayList<ProfileSocial.Profile>();
+  // update check
+  String updateStatus="Tap CHECK FOR UPDATE to see if a newer version is on GitHub.";UpdateLogic.Release pendingRelease=null;
+  boolean updateBusy=false;int updateProgress=-1;String updatePhase="";
+  // picker sheet (tap-to-change selectors for every option)
+  String pickerKey=null,pickerTitle="";String[] pickerOptions=new String[0];int pickerSelected=0;long pickerOpenedAt=0;
+  int matchShots=0,matchHits=0;Map<String,Integer> matchKillsByWeapon=new HashMap<String,Integer>(); float sensitivity=1f; boolean fireRight=true,soundOn=true,vibrateOn=true,shakeOn=true,gyroOn=false,personDetect=true;
   int primaryIdx=3,secondaryIdx=0,loadoutSlot=0;
   // extra options (all working)
   boolean bangla=false,autoFire=false,fpsOn=false,colorblind=false,dmgNum=true,torchOn=false;
@@ -71,7 +78,15 @@ public class MainActivity extends Activity implements SensorEventListener {
 
   protected void onCreate(Bundle b){super.onCreate(b);
     prefs=getSharedPreferences("tagarena",MODE_PRIVATE);
-    playerName=prefs.getString("name","Shahriar");sensitivity=prefs.getFloat("sens",1f);
+    playerId=prefs.getString("playerId","");
+    if(!ProfileSocial.validId(playerId)){playerId=ProfileSocial.newPlayerId(new Random());prefs.edit().putString("playerId",playerId).apply();}
+    nameSet=prefs.getBoolean("nameSet",false);
+    playerName=prefs.getString("name","");
+    if(!nameSet||playerName.trim().length()==0||playerName.equals("Shahriar")){
+      // v2.1: nobody is forced to play under Shahriar's name — prompt for own name.
+      if(!nameSet)playerName=ProfileSocial.generatedName(new Random());}
+    avatarIcon=prefs.getInt("avatarIcon",0);avatarColor=prefs.getInt("avatarColor",0);
+    friends=ProfileSocial.parseFriends(prefs.getString("friends",""));sensitivity=prefs.getFloat("sens",1f);
     fireRight=prefs.getBoolean("fireRight",true);soundOn=prefs.getBoolean("sound",true);
     vibrateOn=prefs.getBoolean("vib",true);shakeOn=prefs.getBoolean("shake",true);
     gyroOn=prefs.getBoolean("gyro",false);aim.setGyro(gyroOn);personDetect=prefs.getBoolean("person",true);
@@ -127,6 +142,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     .putInt("sfxvol",sfxVolIdx).putInt("musicvol",musicVolIdx).putInt("vibint",vibIntIdx)
     .putInt("quality",qualityIdx).putInt("accent",accentIdx).putString("perk",perk)
     .putString("hudLayout",hudLayout==null?"":hudLayout.serialize())
+    .putString("playerId",playerId).putBoolean("nameSet",nameSet).putInt("avatarIcon",avatarIcon).putInt("avatarColor",avatarColor)
+    .putString("friends",ProfileSocial.serializeFriends(friends))
     .putInt("dmTimeIdx",dmTimeIdx).putInt("nightMode",nightMode).putBoolean("nightRed",nightRedHud).putBoolean("torch",torchOn).apply();}
   void registerGyro(){aim.setGyro(gyroOn);
     if(sensors==null)return;
@@ -143,8 +160,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     if(!gyroOn){aim.gyroX=0;aim.gyroY=0;return;} // gyro OFF: zero sensor aim, no drift
     aim.onGyroSample(e.values[0],e.values[1],sensitivity);}
   public void onAccuracyChanged(Sensor s,int a){}
-  public void onBackPressed(){if(wheelOpen||chatOpen){wheelOpen=false;chatOpen=false;return;}
-    if(screen==Screen.SPLASH){screen=Screen.MENU;return;}
+  public void onBackPressed(){if(pickerKey!=null){pickerKey=null;return;}
+    if(wheelOpen||chatOpen){wheelOpen=false;chatOpen=false;return;}
+    if(screen==Screen.NAME_SETUP){nameSet=true;savePrefs();screen=Screen.MENU;return;}
+    if(screen==Screen.SPLASH){screen=nameSet?Screen.MENU:Screen.NAME_SETUP;return;}
     if(screen==Screen.HUD_EDITOR){onAction("hud_done");return;}
     if(screen==Screen.PUBLIC){onAction("cancel_net");return;}
     if(screen==Screen.GAME){paused=!paused;if(paused)stopEffects("pause");return;}
@@ -301,7 +320,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   void startMatch(boolean isMulti){
     matchGeneration++;stopEffects("match-start");
     multi=isMulti;inMatch=true;paused=false;screen=Screen.GAME;wheelOpen=false;chatOpen=false;
-    winsP=0;winsO=0;tagsP=0;tagsO=0;deathsP=0;round=1;rematchMine=false;rematchPeer=false;streak=0;bestStreak=0;statsSaved=false;
+    winsP=0;winsO=0;tagsP=0;tagsO=0;deathsP=0;matchShots=0;matchHits=0;matchKillsByWeapon.clear();round=1;rematchMine=false;rematchPeer=false;streak=0;bestStreak=0;statsSaved=false;
     curWeapon=primaryIdx;resetAmmo();startRound();
     addFeed(matchType.equals("dm")?("DEATHMATCH — "+GameLogic.dmLabel(dmTimeIdx)+", most tags wins"):"DUEL — best of 3, both reset on every tag");
   }
@@ -347,9 +366,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     if(t==null||!t.alive)return;
     float[] r=GameLogic.applyArmor(dmg,t.armor);t.armor=r[1];t.hp-=r[0];t.flash=1f;
     addText(t.x+(rnd.nextFloat()-.5f)*.06f,t.y-.16f,(head?"HEADSHOT ":"")+"-"+Math.round(r[0]),head?0xFFFF5252:0xFFFFFFFF);
-    hitmarkAt=System.currentTimeMillis();SoundFx.play(soundOn,"hit");burst(t.x,t.y,head?0xFFFF5252:0xFF80DEEA,head?14:7,0.25f);
+    hitmarkAt=System.currentTimeMillis();matchHits++;SoundFx.play(soundOn,"hit");burst(t.x,t.y,head?0xFFFF5252:0xFF80DEEA,head?14:7,0.25f);
     if(multi&&!t.bot&&net!=null)net.send("HIT|"+r[0]+"|"+(head?1:0)+"|"+wname);
     if(t.hp<=0){t.hp=0;t.alive=false;t.score++;tagsP++;
+      Integer kw=matchKillsByWeapon.get(wname);matchKillsByWeapon.put(wname,kw==null?1:kw+1);
       GameLogic.refillAllAmmo(magAmmo,reserveAmmo);grenades=Math.max(grenades,2);
       addText(.5f,.60f,"AMMO REFILLED — BOTH PLAYERS",0xFF69F0AE);
       if(multi&&net!=null)net.send("REFILL");
@@ -421,7 +441,15 @@ public class MainActivity extends Activity implements SensorEventListener {
       e.putInt("stat_wins",prefs.getInt("stat_wins",0)+(won?1:0));
       e.putInt("stat_tags",prefs.getInt("stat_tags",0)+tagsP);
       e.putInt("stat_deaths",prefs.getInt("stat_deaths",0)+deathsP);
-      e.putInt("stat_best_streak",Math.max(prefs.getInt("stat_best_streak",0),bestStreak));e.apply();}
+      e.putInt("stat_best_streak",Math.max(prefs.getInt("stat_best_streak",0),bestStreak));
+      e.putInt("stat_shots",prefs.getInt("stat_shots",0)+matchShots);
+      e.putInt("stat_hits",prefs.getInt("stat_hits",0)+matchHits);
+      String fav=prefs.getString("stat_fav_weapon","");int favK=prefs.getInt("stat_fav_kills",0);
+      for(Map.Entry<String,Integer> en:matchKillsByWeapon.entrySet()){
+        int tot=prefs.getInt("stat_kills_"+en.getKey(),0)+en.getValue();
+        e.putInt("stat_kills_"+en.getKey(),tot);
+        if(tot>favK){favK=tot;fav=en.getKey();}}
+      e.putString("stat_fav_weapon",fav);e.putInt("stat_fav_kills",favK);e.apply();}
     SoundFx.play(soundOn,won?"win":"lose"); /* no victory vibration: effects must be fully stopped */}
   void vibrate(long ms){
     boolean uiTest=screen==Screen.SETTINGS||screen==Screen.SETTINGS2;
@@ -450,7 +478,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     double interval=60000.0/w.rpm;if(w.id.equals("minigun"))interval=60000.0/(w.rpm*Math.min(1f,spinUp/1.2f+0.25f));
     if(now<nextShotAt)return;
     nextShotAt=Math.max(now,nextShotAt)+interval;if(nextShotAt<now)nextShotAt=now+interval;
-    magAmmo[curWeapon]--;muzzleAt=now;fx.recoil=Math.min(1f,fx.recoil+w.recoil/16f);
+    magAmmo[curWeapon]--;matchShots++;muzzleAt=now;fx.recoil=Math.min(1f,fx.recoil+w.recoil/16f);
     fx.trauma=Math.min(1f,fx.trauma+(shakeOn?w.recoil/220f:0));vibrate(w.recoil>10?45:18);
     SoundFx.play(soundOn,w.kind==Weapons.Kind.HOMING||w.kind==Weapons.Kind.SPLASH_ARC?"launch":
       w.kind==Weapons.Kind.BEAM?(w.id.equals("freeze")?"freeze":"laser"):
@@ -489,7 +517,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   void releaseCharge(){
     Weapons.W w=weapon();if(w.kind!=Weapons.Kind.CHARGE||charge<0.25f){charge=0;return;}
     if(magAmmo[curWeapon]<=0){charge=0;startReload();return;}
-    magAmmo[curWeapon]--;float power=0.4f+0.6f*Math.min(1f,charge);charge=0;
+    magAmmo[curWeapon]--;matchShots++;float power=0.4f+0.6f*Math.min(1f,charge);charge=0;
     muzzleAt=System.currentTimeMillis();fx.trauma=Math.min(1f,fx.trauma+0.5f);vibrate(90);SoundFx.play(soundOn,"rail");
     boolean any=false;
     for(Target t:new ArrayList<Target>(targets)){if(!t.alive)continue;
@@ -553,7 +581,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   // ---------- Frame update ----------
   void frame(){long now=System.currentTimeMillis();float dt=Math.min(0.05f,(now-lastFrame)/1000f);lastFrame=now;
     fpsCount++;if(now-fpsAt>=1000){fpsShown=fpsCount;fpsCount=0;fpsAt=now;}
-    if(screen==Screen.SPLASH&&now-splashAt>1200)screen=Screen.MENU;
+    if(screen==Screen.SPLASH&&now-splashAt>1200)screen=nameSet?Screen.MENU:Screen.NAME_SETUP;
     if(screen!=lastScreen){lastScreen=screen;screenChangedAt=now;
       if(screen!=Screen.GAME)stopEffects("screen-change");}
     fx.tick(dt,activeGameplay());
@@ -804,15 +832,255 @@ public class MainActivity extends Activity implements SensorEventListener {
       .setPositiveButton("OK",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){ok.accept(et.getText().toString());}})
       .setNegativeButton("Cancel",null).show();}
 
+  // ---------- v2.1 profile / friends ----------
+  ProfileSocial.Profile myProfile(){
+    int matches=prefs.getInt("stat_matches",0),wins=prefs.getInt("stat_wins",0),
+        kills=prefs.getInt("stat_tags",0),best=prefs.getInt("stat_best_streak",0);
+    int xp=ProfileSocial.xpFor(matches,wins,kills,best);
+    return new ProfileSocial.Profile(playerId,playerName,avatarIcon,avatarColor,
+      ProfileSocial.levelForXp(xp),wins,kills,matches,prefs.getString("stat_fav_weapon",""));}
+  int myXp(){return ProfileSocial.xpFor(prefs.getInt("stat_matches",0),prefs.getInt("stat_wins",0),
+    prefs.getInt("stat_tags",0),prefs.getInt("stat_best_streak",0));}
+  void copyText(String label,String s){
+    try{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+      cm.setPrimaryClip(ClipData.newPlainText(label,s));toast("Copied — paste it anywhere to share.");}
+    catch(Exception e){toast("Copy failed: "+e.getMessage());}}
+  void shareProfile(){
+    ProfileSocial.Profile me=myProfile();
+    try{ // profile card image + text via system share sheet
+      Bitmap card=Bitmap.createBitmap(1200,630,Bitmap.Config.ARGB_8888);
+      Canvas c=new Canvas(card);Paint pp=new Paint(Paint.ANTI_ALIAS_FLAG);
+      LinearGradient g=new LinearGradient(0,0,1200,630,0xFF02102E,0xFF0A2A5E,Shader.TileMode.CLAMP);
+      pp.setShader(g);c.drawRect(0,0,1200,630,pp);pp.setShader(null);
+      pp.setColor(ProfileSocial.AVATAR_COLORS[avatarColor%ProfileSocial.AVATAR_COLORS.length]);
+      c.drawCircle(210,250,130,pp);
+      pp.setColor(0xFF02102E);pp.setTextAlign(Paint.Align.CENTER);pp.setTextSize(110);
+      pp.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));
+      c.drawText(me.initials(),210,290,pp);
+      pp.setColor(0xFFFFFFFF);pp.setTextAlign(Paint.Align.LEFT);pp.setTextSize(84);
+      c.drawText(me.name,400,220,pp);
+      pp.setTextSize(46);pp.setColor(0xFF00E5FF);
+      c.drawText("TAG ARENA AR  •  Level "+me.level,400,300,pp);
+      pp.setColor(0xFFCFD8DC);pp.setTextSize(42);
+      c.drawText("Wins "+me.wins+"  •  Tags "+me.kills+"  •  Matches "+me.matches,400,380,pp);
+      if(me.favWeapon.length()>0)c.drawText("Favourite: "+me.favWeapon,400,445,pp);
+      pp.setColor(0xFF90A4AE);pp.setTextSize(34);
+      c.drawText("Add me: FRIENDS → ADD FRIEND → paste my code",400,540,pp);
+      File f=new File(getCacheDir(),"tagarena-profile.png");
+      FileOutputStream out=new FileOutputStream(f);card.compress(Bitmap.CompressFormat.PNG,100,out);out.close();
+      android.net.Uri uri=android.net.Uri.parse("content://com.shahriar.tagarena.update/"+f.getName());
+      Intent i=new Intent(Intent.ACTION_SEND);i.setType("image/png");
+      i.putExtra(Intent.EXTRA_STREAM,uri);i.putExtra(Intent.EXTRA_TEXT,ProfileSocial.shareText(me));
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(Intent.createChooser(i,"Share my TagArena AR profile"));
+    }catch(Exception e){shareText(ProfileSocial.shareText(me));}}
+  void importProfileCode(String code){
+    ProfileSocial.Profile p=ProfileSocial.decode(code);
+    if(p==null){toast("That code is not valid. Paste the full TA-PROFILE-... or TA-FRIEND-... code.");return;}
+    int r=ProfileSocial.addFriend(friends,p,playerId);
+    if(r==-1){toast("That is your own profile code — share it with a friend instead.");return;}
+    savePrefs();screen=Screen.FRIENDS;
+    toast(r==1?("Friend added: "+p.name+" (Level "+p.level+")"):("Friend updated: "+p.name));}
+  void inviteFriend(ProfileSocial.Profile f){
+    connectKind="online";publicMode=false;screen=Screen.HOST_WAIT;
+    toast("Creating a room for "+f.name+" — then tap SHARE INVITE to send the code.");
+    hostRoom();}
+  // ---------- v2.1 tap-to-change pickers (every option, DOB/male-female style) ----------
+  void openPicker(String key,String title,String[] options,int selected){
+    pickerKey=key;pickerTitle=title;pickerOptions=options;
+    pickerSelected=Math.max(0,Math.min(options.length-1,selected));
+    pickerOpenedAt=System.currentTimeMillis();}
+  String[] onOff(){return new String[]{"OFF","ON"};}
+  boolean openSettingPicker(String a){
+    if(a.equals("set_fireside"))openPicker(a,"Fire button side",new String[]{"LEFT","RIGHT"},fireRight?1:0);
+    else if(a.equals("set_sound"))openPicker(a,"Sound",onOff(),soundOn?1:0);
+    else if(a.equals("set_vibrate"))openPicker(a,"Vibration",onOff(),vibrateOn?1:0);
+    else if(a.equals("set_shake"))openPicker(a,"Screen shake",onOff(),shakeOn?1:0);
+    else if(a.equals("set_gyro"))openPicker(a,"Gyro aim",new String[]{"OFF — aim never moves by itself","ON — move phone to aim"},gyroOn?1:0);
+    else if(a.equals("set_person"))openPicker(a,"Person detect (beta)",new String[]{"OFF — hologram avatar","ON — camera detects opponent"},personDetect?1:0);
+    else if(a.equals("set_language"))openPicker(a,"Language / ভাষা",new String[]{"English","বাংলা"},bangla?1:0);
+    else if(a.equals("set_crosshair_style"))openPicker(a,"Crosshair style",new String[]{"Cross","Dot","Circle"},crossStyle);
+    else if(a.equals("set_crosshair_color"))openPicker(a,"Crosshair colour",new String[]{"White","Cyan","Yellow","Pink","Green"},crossColorIdx);
+    else if(a.equals("set_hud_size"))openPicker(a,"HUD button size",new String[]{"Small","Medium","Large"},hudSizeIdx);
+    else if(a.equals("set_hud_opacity"))openPicker(a,"HUD opacity",new String[]{"25%","50%","75%","100%"},hudOpacityIdx);
+    else if(a.equals("set_autofire"))openPicker(a,"Auto-fire",onOff(),autoFire?1:0);
+    else if(a.equals("set_aimassist"))openPicker(a,"Aim assist",new String[]{"OFF","LOW","HIGH"},aimAssist);
+    else if(a.equals("set_sfxvol"))openPicker(a,"SFX volume",new String[]{"Mute","Low","Medium","High"},sfxVolIdx);
+    else if(a.equals("set_musicvol"))openPicker(a,"Music volume",new String[]{"Mute","Low","Medium","High"},musicVolIdx);
+    else if(a.equals("set_vibint"))openPicker(a,"Vibration power",new String[]{"LOW","MEDIUM","HIGH"},vibIntIdx);
+    else if(a.equals("set_fps"))openPicker(a,"FPS counter",onOff(),fpsOn?1:0);
+    else if(a.equals("set_colorblind"))openPicker(a,"Colourblind mode",onOff(),colorblind?1:0);
+    else if(a.equals("set_dmgnum"))openPicker(a,"Damage numbers",onOff(),dmgNum?1:0);
+    else if(a.equals("set_quality"))openPicker(a,"Graphics quality",new String[]{"LOW","MEDIUM","HIGH"},qualityIdx);
+    else if(a.equals("set_night_mode"))openPicker(a,"Night vision",new String[]{"OFF","AUTO — detects darkness","ON"},nightMode);
+    else if(a.equals("set_night_red"))openPicker(a,"Dim red HUD (night)",onOff(),nightRedHud?1:0);
+    else if(a.equals("set_torch"))openPicker(a,"Torch / flashlight",onOff(),torchOn?1:0);
+    else if(a.equals("set_sensitivity"))openPicker(a,"Aim sensitivity",new String[]{"stepper"},0);
+    else if(a.equals("dm_time")){String[] o=new String[GameLogic.DM_MINUTES.length];
+      for(int i=0;i<o.length;i++)o[i]=GameLogic.dmLabel(i);openPicker(a,"Match time (Deathmatch)",o,dmTimeIdx);}
+    else if(a.equals("perk_cycle")){int i=0;for(int k=0;k<PERKS.length;k++)if(PERKS[k].equals(perk))i=k;
+      openPicker(a,"Perk",PERK_NAMES,i);}
+    else if(a.equals("color_cycle"))openPicker(a,"Weapon colour",
+      new String[]{"Cyan","Red","Gold","Green","Violet","Orange"},accentIdx);
+    else if(a.equals("profile_avatar_icon"))openPicker(a,"Avatar icon",ProfileSocial.AVATAR_ICONS,avatarIcon);
+    else if(a.equals("profile_avatar_color"))openPicker(a,"Avatar colour",ProfileSocial.AVATAR_COLOR_NAMES,avatarColor);
+    else return false;
+    return true;}
+  void applyPicker(int idx){
+    String a=pickerKey;if(a==null)return;
+    if(a.equals("set_fireside")){fireRight=idx==1;toast("Fire side saved. Drag buttons anytime in HUD LAYOUT EDITOR.");}
+    else if(a.equals("set_sound"))soundOn=idx==1;
+    else if(a.equals("set_vibrate")){vibrateOn=idx==1;vibrate(60);}
+    else if(a.equals("set_shake"))shakeOn=idx==1;
+    else if(a.equals("set_gyro")){gyroOn=idx==1;aim.setGyro(gyroOn);registerGyro();
+      toast(gyroOn?"Gyro aim ON — move phone to aim":"Gyro aim OFF — crosshair stays where you put it");}
+    else if(a.equals("set_person")){personDetect=idx==1;
+      toast(personDetect?"Person detect ON (beta), phone-untested.":"Person detect OFF: hologram avatar.");}
+    else if(a.equals("set_language")){bangla=idx==1;toast(bangla?"ভাষা: বাংলা":"Language: English");}
+    else if(a.equals("set_crosshair_style"))crossStyle=idx;
+    else if(a.equals("set_crosshair_color"))crossColorIdx=idx;
+    else if(a.equals("set_hud_size"))hudSizeIdx=idx;
+    else if(a.equals("set_hud_opacity"))hudOpacityIdx=idx;
+    else if(a.equals("set_autofire"))autoFire=idx==1;
+    else if(a.equals("set_aimassist"))aimAssist=idx;
+    else if(a.equals("set_sfxvol")){sfxVolIdx=idx;SoundFx.setVolume(sfxVolIdx/3f);SoundFx.play(soundOn,"pickup");}
+    else if(a.equals("set_musicvol")){musicVolIdx=idx;MusicFx.update(musicVolIdx);}
+    else if(a.equals("set_vibint")){vibIntIdx=idx;vibrate(80);}
+    else if(a.equals("set_fps"))fpsOn=idx==1;
+    else if(a.equals("set_colorblind"))colorblind=idx==1;
+    else if(a.equals("set_dmgnum"))dmgNum=idx==1;
+    else if(a.equals("set_quality"))qualityIdx=idx;
+    else if(a.equals("set_night_mode")){setNightMode(idx,"settings");
+      toast("Night Vision: "+NightMode.modeName(nightMode));}
+    else if(a.equals("set_night_red"))nightRedHud=idx==1;
+    else if(a.equals("set_torch")){torchOn=idx==1;applyCameraSettings();
+      toast(torchOn?(flashAvailable?"Torch ON — real flashlight":"Torch ON — no flash unit, screen glow only"):"Torch OFF");}
+    else if(a.equals("dm_time")){dmTimeIdx=idx;toast("Match time: "+GameLogic.dmLabel(dmTimeIdx));}
+    else if(a.equals("perk_cycle")){perk=PERKS[idx];toast("Perk: "+PERK_NAMES[idx]);}
+    else if(a.equals("color_cycle"))accentIdx=idx;
+    else if(a.equals("profile_avatar_icon"))avatarIcon=idx;
+    else if(a.equals("profile_avatar_color"))avatarColor=idx;
+    pickerSelected=idx;savePrefs();pickerKey=null;}
+  // ---------- v2.1 in-game update check (GitHub Releases) ----------
+  void checkForUpdate(){
+    if(updateBusy){toast("Update check already running...");return;}
+    if(!hasInternet()){updateStatus="No internet — connect WiFi/mobile data, then tap CHECK FOR UPDATE again.";
+      pendingRelease=null;return;}
+    updateBusy=true;updatePhase="Checking GitHub for the latest version...";updateProgress=-1;
+    updateStatus=updatePhase;
+    new Thread(new Runnable(){public void run(){
+      try{
+        HttpURLConnection c=(HttpURLConnection)new URL(UpdateLogic.LATEST_API).openConnection();
+        c.setConnectTimeout(10000);c.setReadTimeout(15000);
+        c.setRequestProperty("Accept","application/vnd.github+json");
+        c.setRequestProperty("User-Agent","TagArenaAR/"+UpdateLogic.CURRENT_VERSION);
+        int code=c.getResponseCode();
+        if(code!=200)throw new IOException("GitHub answered HTTP "+code);
+        BufferedReader br=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
+        StringBuilder sb=new StringBuilder();String line;
+        while((line=br.readLine())!=null)sb.append(line).append("\n");br.close();
+        final UpdateLogic.Release rel=UpdateLogic.parseLatest(sb.toString());
+        ui.post(new Runnable(){public void run(){updateBusy=false;updatePhase="";
+          if(rel==null){pendingRelease=null;
+            updateStatus="GitHub reply had no downloadable APK. Try again later, or open:\n"+UpdateLogic.RELEASES_PAGE;}
+          else if(UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION)){pendingRelease=rel;
+            updateStatus="Update available: v"+rel.version()+"  (you have v"+UpdateLogic.CURRENT_VERSION+")\n"
+              +"Tap DOWNLOAD + INSTALL UPDATE. Your profile, friends, settings and stats stay safe.";}
+          else{pendingRelease=null;
+            updateStatus="You are on the latest version ✓  (v"+UpdateLogic.CURRENT_VERSION+")";}}});
+      }catch(final Exception e){
+        ui.post(new Runnable(){public void run(){updateBusy=false;updatePhase="";pendingRelease=null;
+          updateStatus="Update check failed: "+e.getMessage()+"\nCheck internet and tap CHECK FOR UPDATE to retry.";}});}
+    }}).start();}
+  void downloadAndInstallUpdate(){
+    if(pendingRelease==null){checkForUpdate();return;}
+    if(updateBusy)return;
+    if(!hasInternet()){updateStatus="No internet — download needs internet. Reconnect and retry.";return;}
+    if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
+      updateStatus="Android needs your permission to install updates from TagArena AR.\n"
+        +"Allow it on the next screen, come back, and tap DOWNLOAD + INSTALL UPDATE again.";
+      try{Intent i=new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+        android.net.Uri.parse("package:"+getPackageName()));startActivity(i);}
+      catch(Exception e){toast("Open Settings → Apps → TagArena AR → Install unknown apps, allow it, then retry.");}
+      return;}
+    updateBusy=true;updateProgress=0;updatePhase="Downloading v"+pendingRelease.version()+"...";
+    final UpdateLogic.Release rel=pendingRelease;
+    new Thread(new Runnable(){public void run(){
+      try{
+        HttpURLConnection c=(HttpURLConnection)new URL(rel.apkUrl).openConnection();
+        c.setConnectTimeout(15000);c.setReadTimeout(30000);
+        c.setRequestProperty("User-Agent","TagArenaAR/"+UpdateLogic.CURRENT_VERSION);
+        c.setInstanceFollowRedirects(true);
+        int code=c.getResponseCode();if(code!=200)throw new IOException("Download HTTP "+code);
+        long total=c.getContentLengthLong();if(total<=0)total=rel.apkSize;
+        File out=new File(getCacheDir(),"tagarena-update.apk");
+        InputStream in=c.getInputStream();FileOutputStream fos=new FileOutputStream(out);
+        byte[] buf=new byte[16384];long done=0;int n;
+        while((n=in.read(buf))>0){fos.write(buf,0,n);done+=n;
+          if(total>0)updateProgress=(int)Math.min(100,done*100/total);}
+        fos.close();in.close();
+        if(out.length()<10000)throw new IOException("Downloaded file looks incomplete ("+out.length()+" bytes)");
+        ui.post(new Runnable(){public void run(){updateBusy=false;updateProgress=100;updatePhase="";
+          updateStatus="Download complete — Android installer opening.\n"
+            +"Tap Install/Update there. Your profile, friends and settings are preserved.";
+          try{android.net.Uri uri=android.net.Uri.parse("content://com.shahriar.tagarena.update/tagarena-update.apk");
+            Intent i=new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri,"application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);}
+          catch(Exception e){updateStatus="Installer could not open: "+e.getMessage()
+            +"\nThe update file is downloaded; tap DOWNLOAD + INSTALL UPDATE to retry.";}}});
+      }catch(final Exception e){
+        ui.post(new Runnable(){public void run(){updateBusy=false;updateProgress=-1;updatePhase="";
+          updateStatus="Download failed: "+e.getMessage()+"\nTap DOWNLOAD + INSTALL UPDATE to retry.";}});}
+    }}).start();}
+
   // ---------- Button actions (every UiLayout action handled here) ----------
   void onAction(String a){
     long nowA=System.currentTimeMillis();
     boolean rapidOk=a.equals("fire")||a.equals("aim")||a.startsWith("weapon_")||a.startsWith("hudctl_")
-      ||a.equals("hud_size_up")||a.equals("hud_size_down")||a.equals("hud_opacity_up")||a.equals("hud_opacity_down");
+      ||a.equals("picker_minus")||a.equals("picker_plus")||a.equals("hud_size_up")||a.equals("hud_size_down")||a.equals("hud_opacity_up")||a.equals("hud_opacity_down");
     if(!rapidOk&&a.equals(lastAction)&&nowA-lastActionAt<280)return; // rapid-tap guard
     lastAction=a;lastActionAt=nowA;
     SoundFx.play(soundOn,"click");
+    if(a.equals("picker_close")){pickerKey=null;return;}
+    if(a.equals("picker_minus")||a.equals("picker_plus")){
+      sensitivity=GameLogic.clamp(sensitivity+(a.equals("picker_plus")?0.1f:-0.1f),0.5f,2f);
+      sensitivity=Math.round(sensitivity*10f)/10f;savePrefs();return;}
+    if(a.startsWith("picker_")){try{applyPicker(Integer.parseInt(a.substring(7)));}catch(Exception e){}return;}
+    if(paused&&(a.equals("night_toggle")||a.equals("torch"))){
+      openSettingPicker(a.equals("torch")?"set_torch":"set_night_mode");return;}
+    if(openSettingPicker(a))return; // every option = tap-to-change picker sheet
     if(a.equals("back")){screen=Screen.MENU;}
+    else if(a.equals("name_enter"))inputDialog("Your player name","Type your name",nameSet?playerName:"",
+      new java.util.function.Consumer<String>(){public void accept(String v){
+        String n=ProfileSocial.sanitizeName(v);
+        if(n.length()==0){toast("Name cannot be empty — or tap USE A GENERATED NAME.");return;}
+        playerName=n;nameSet=true;savePrefs();screen=Screen.MENU;
+        toast("Welcome, "+playerName+"! Change it anytime in PROFILE.");}});
+    else if(a.equals("name_skip")){playerName=ProfileSocial.generatedName(rnd);nameSet=true;savePrefs();
+      screen=Screen.MENU;toast("Your name: "+playerName+" — change it anytime in PROFILE.");}
+    else if(a.equals("profile"))screen=Screen.PROFILE;
+    else if(a.equals("friends"))screen=Screen.FRIENDS;
+    else if(a.equals("update_check")){screen=Screen.UPDATE;checkForUpdate();}
+    else if(a.equals("update_now"))checkForUpdate();
+    else if(a.equals("update_install"))downloadAndInstallUpdate();
+    else if(a.equals("profile_name")||a.equals("set_name"))inputDialog("Player name","Your name",playerName,
+      new java.util.function.Consumer<String>(){public void accept(String v){
+        String n=ProfileSocial.sanitizeName(v);
+        if(n.length()==0){toast("Name cannot be empty.");return;}
+        playerName=n;nameSet=true;savePrefs();toast("Name saved: "+playerName);}});
+    else if(a.equals("profile_share"))shareProfile();
+    else if(a.equals("profile_copy"))copyText("TagArena AR profile code",ProfileSocial.profileCode(myProfile()));
+    else if(a.equals("profile_import")||a.equals("friend_add"))inputDialog("Add friend",
+      "Paste TA-PROFILE-... or TA-FRIEND-... code",null,
+      new java.util.function.Consumer<String>(){public void accept(String v){importProfileCode(v);}});
+    else if(a.equals("friend_share_mine"))shareText(ProfileSocial.shareText(myProfile()));
+    else if(a.startsWith("friend_invite_")){try{int i=Integer.parseInt(a.substring(14));
+      if(i>=0&&i<friends.size())inviteFriend(friends.get(i));}catch(Exception e){}}
+    else if(a.startsWith("friend_remove_")){try{int i=Integer.parseInt(a.substring(14));
+      if(i>=0&&i<friends.size()){toast("Removed friend: "+friends.get(i).name);
+        friends.remove(i);savePrefs();}}catch(Exception e){}}
     else if(a.equals("practice"))screen=Screen.PRACTICE_SETUP;
     else if(a.equals("auto_public"))startAutoPublic();
     else if(a.equals("public_refresh")){publicMode=true;connectKind="online";screen=Screen.PUBLIC;
@@ -859,7 +1127,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(inv==null){toast("Invalid reply code.");return;}
       ensureNet();net.peerName=inv.length>4?inv[4]:"Opponent";net.setPeer(inv[2],Integer.parseInt(inv[3]));netStatus="Connecting directly to friend...";}});
     else if(a.equals("cancel_net"))goMenu("cancel-net");
-    else if(a.equals("set_name"))inputDialog("Player name","Your name",playerName,new java.util.function.Consumer<String>(){public void accept(String s){if(s.trim().length()>0){playerName=s.trim();savePrefs();}}});
+    else if(a.equals("set_name")){/* handled above (picker intercept section) */}
     else if(a.equals("set_fireside")){fireRight=!fireRight;savePrefs();toast("Fire side saved. Use HUD LAYOUT EDITOR to drag buttons anywhere.");}
     else if(a.equals("set_sound")){soundOn=!soundOn;savePrefs();}
     else if(a.equals("set_vibrate")){vibrateOn=!vibrateOn;savePrefs();vibrate(60);}
@@ -983,7 +1251,11 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(screen==Screen.GAME||screen==Screen.RESULT){if(!cameraActive)drawFallbackRoom(cv);drawGame(cv);}
       else{drawMenuBg(cv);
         if(screen==Screen.SPLASH)drawSplash(cv);
+        else if(screen==Screen.NAME_SETUP)drawNameSetup(cv);
         else if(screen==Screen.MENU)drawMenu(cv);
+        else if(screen==Screen.PROFILE)drawProfile(cv);
+        else if(screen==Screen.FRIENDS)drawFriends(cv);
+        else if(screen==Screen.UPDATE)drawUpdate(cv);
         else if(screen==Screen.PUBLIC)drawPublic(cv);
         else if(screen==Screen.HUD_EDITOR)drawHudEditor(cv);
         else if(screen==Screen.PRACTICE_SETUP)drawPracticeSetup(cv);
@@ -993,6 +1265,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         else if(screen==Screen.SETTINGS2)drawSettings2(cv);
         else if(screen==Screen.LOADOUT)drawLoadout(cv);
         else if(screen==Screen.HELP)drawHelp(cv);}
+      drawPicker(cv);
       cv.restore();
       if(trans<1f){p.setColor(((int)(120*(1f-trans))<<24)|0x000000);cv.drawRect(0,0,W,H,p);}}
     void text(Canvas cv,String s,float x,float y,float size,int color,Paint.Align al,boolean bold){
@@ -1012,7 +1285,18 @@ public class MainActivity extends Activity implements SensorEventListener {
       boolean pressed=action.equals(pressedAction)&&System.currentTimeMillis()-pressedAt<150;
       RectF d=new RectF(r);
       if(pressed){float ix=r.width()*0.035f,iy=r.height()*0.07f;d.inset(ix,iy);}
-      panel(cv,d,selected||pressed?(alpha<<24)|0x0E4D5C:(alpha<<24)|0x121E2E,selected||pressed?0xFF00E5FF:color);
+      if(screen!=Screen.GAME&&screen!=Screen.HUD_EDITOR){
+        float enter=easeOut((System.currentTimeMillis()-screenChangedAt-buttons.size()*45)/300f);
+        d.offset(0,(1f-enter)*U*2.2f);}
+      p.setColor(0x55000000);cv.drawRoundRect(new RectF(d.left,d.top+U*0.7f,d.right,d.bottom+U*0.7f),U*2f,U*2f,p);
+      LinearGradient bg=new LinearGradient(d.left,d.top,d.left,d.bottom,
+        selected||pressed?(alpha<<24)|0x0E5A6E:(alpha<<24)|0x16283F,
+        selected||pressed?(alpha<<24)|0x083344:(alpha<<24)|0x0A1626,Shader.TileMode.CLAMP);
+      p.setShader(bg);cv.drawRoundRect(d,U*2f,U*2f,p);p.setShader(null);
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*(selected?0.42f:0.28f));
+      p.setColor(selected||pressed?0xFF00E5FF:color);cv.drawRoundRect(d,U*2f,U*2f,p);p.setStyle(Paint.Style.FILL);
+      if(screen!=Screen.GAME){p.setColor(selected?0xFF69F0AE:color);
+        cv.drawRoundRect(new RectF(d.left+U*0.9f,d.top+d.height()*0.22f,d.left+U*1.7f,d.bottom-d.height()*0.22f),U*0.4f,U*0.4f,p);}
       String shown=tr(label);float size=Math.min(3.4f,d.height()/U*0.34f);
       p.setTextSize(size*U);p.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));
       float tw=p.measureText(shown);
@@ -1027,7 +1311,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(b.action.equals("set_shake"))label="SHAKE: "+(shakeOn?"ON":"OFF");
         if(b.action.equals("set_gyro"))label="GYRO AIM: "+(gyroOn?"ON":"OFF");
         if(b.action.equals("set_person"))label="PERSON DETECT: "+(personDetect?"ON":"OFF");
-        if(b.action.equals("set_name"))label="PLAYER NAME: "+playerName;
+        if(b.action.equals("set_name")||b.action.equals("profile_name"))label="PLAYER NAME:  "+playerName+"   ›";
+        if(b.action.equals("set_sensitivity"))label="AIM SENSITIVITY:  "+String.format(Locale.US,"%.1f",sensitivity)+"   ›";
+        if(b.action.equals("profile_avatar_icon"))label="AVATAR ICON:  "+ProfileSocial.AVATAR_ICONS[avatarIcon]+"   ›";
+        if(b.action.equals("profile_avatar_color"))label="AVATAR COLOUR:  "+ProfileSocial.AVATAR_COLOR_NAMES[avatarColor]+"   ›";
+        if(b.action.equals("update_check"))label="CHECK FOR UPDATE  (v"+UpdateLogic.CURRENT_VERSION+")";
         if(b.action.equals("slot_primary"))label="PRIMARY: "+Weapons.ALL.get(primaryIdx).name;
         if(b.action.equals("slot_secondary"))label="SECONDARY: "+Weapons.ALL.get(secondaryIdx).name;
         if(b.action.equals("set_language"))label="LANGUAGE: "+(bangla?"বাংলা":"English");
@@ -1051,17 +1339,145 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(b.action.equals("help_page"))label=helpPage==0?"NEXT PAGE >>":"<< PREV PAGE";
         if(b.action.equals("night_toggle"))label="NIGHT VISION: "+NightMode.modeName(nightMode)+(nightEffective?" • ACTIVE":"");
         if(b.action.equals("torch"))label="TORCH / FLASHLIGHT: "+(torchOn?"ON":"OFF");
+        if(b.action.startsWith("set_")&&!label.endsWith("›"))label=label+"   ›";
         btn(cv,b.action,label,r,0xFF00B8D4,selected!=null&&selected.contains(b.action));}}
     Set<String> sel(String...a){return new HashSet<String>(Arrays.asList(a));}
-    void drawMenuBg(Canvas cv){ // deep gradient + hologram rings + grid floor
-      LinearGradient g=new LinearGradient(0,0,0,H,0xFF020E26,0xFF0A1E46,Shader.TileMode.CLAMP);
+    void header(Canvas cv,String title,String sub){
+      text(cv,title,W*0.5f,H*0.085f,5.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      if(sub!=null&&sub.length()>0)text(cv,sub,W*0.5f,H*0.128f,2.7f,0xFF9FB6C9,Paint.Align.CENTER,false);
+      p.setColor(0xFF00E5FF);cv.drawRoundRect(new RectF(W*0.46f,H*0.145f,W*0.54f,H*0.145f+U*0.55f),U,U,p);}
+    void drawAvatar(Canvas cv,float cx,float cy,float r,int icon,int colorIdx,String initials){
+      int col=ProfileSocial.AVATAR_COLORS[Math.abs(colorIdx)%ProfileSocial.AVATAR_COLORS.length];
+      p.setColor(0x3300E5FF);cv.drawCircle(cx,cy,r*1.18f,p);
+      LinearGradient g=new LinearGradient(cx-r,cy-r,cx+r,cy+r,col,0xFF0A2A5E,Shader.TileMode.CLAMP);
+      p.setShader(g);cv.drawCircle(cx,cy,r,p);p.setShader(null);
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.5f);p.setColor(0xFFFFFFFF);
+      cv.drawCircle(cx,cy,r,p);p.setStyle(Paint.Style.FILL);
+      String glyph=icon==1?"◎":icon==2?"⛨":icon==3?"➤":icon==4?"◉":icon==5?"◆":icon==6?"★":icon==7?"⚡":initials;
+      text(cv,glyph,cx,cy+r*0.36f,r/U*0.85f,0xFFFFFFFF,Paint.Align.CENTER,true);}
+    void drawNameSetup(Canvas cv){
+      drawLogo(cv,W/2,H*0.24f,U*11f,1f);
+      text(cv,"WELCOME TO TAG ARENA AR",W/2,H*0.42f,6.2f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"What is YOUR player name? It shows in matches, public rooms and friends.",W/2,H*0.475f,3f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      btns(cv,UiLayout.nameSetup(),null);
+      text(cv,"You can change it anytime in PROFILE.",W/2,H*0.78f,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawProfile(Canvas cv){
+      header(cv,"MY PROFILE","Your own profile — share it, friends add you with your code");
+      ProfileSocial.Profile me=myProfile();int xp=myXp();
+      RectF card=new RectF(W*0.045f,H*0.175f,W*0.405f,H*0.80f);
+      panel(cv,card,0xE6081A33,0xFF00B8D4);
+      drawAvatar(cv,card.centerX(),H*0.33f,U*8.5f,avatarIcon,avatarColor,me.initials());
+      text(cv,me.name,card.centerX(),H*0.475f,5.2f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"LEVEL "+me.level,card.centerX(),H*0.525f,3.6f,0xFFFFD740,Paint.Align.CENTER,true);
+      RectF xpBar=new RectF(card.left+U*3,H*0.555f,card.right-U*3,H*0.585f);
+      panel(cv,xpBar,0xAA000000,0xFF546E7A);
+      float frac=ProfileSocial.xpForNextLevel(xp)==0?1f:
+        ProfileSocial.xpIntoLevel(xp)/(float)ProfileSocial.xpForNextLevel(xp);
+      p.setColor(0xFFFFD740);cv.drawRect(xpBar.left,xpBar.top,xpBar.left+xpBar.width()*frac,xpBar.bottom,p);
+      text(cv,xp+" XP",card.centerX(),H*0.625f,2.7f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      int shots=prefs.getInt("stat_shots",0),hits=prefs.getInt("stat_hits",0);
+      String acc=shots>0?Math.round(hits*100f/shots)+"%":"—";
+      text(cv,"Wins "+me.wins+"   •   Tags "+me.kills+"   •   Matches "+me.matches,card.centerX(),H*0.68f,3f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"Accuracy "+acc+(me.favWeapon.length()>0?"   •   Favourite: "+me.favWeapon:""),card.centerX(),H*0.725f,2.9f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      text(cv,"ID "+me.id+"  •  "+friends.size()+" friend(s)",card.centerX(),H*0.765f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
+      btns(cv,UiLayout.profile(),null);
+      text(cv,"No account, no database — your profile lives on this phone and in the code you share.",
+        W*0.69f,H*0.82f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawFriends(Canvas cv){
+      header(cv,"FRIENDS","Add by code, invite straight into a match — list stays on your phone");
+      RectF card=new RectF(W*0.045f,H*0.175f,W*0.52f,H*0.80f);
+      panel(cv,card,0xE6081A33,0xFF00B8D4);
+      if(friends.isEmpty()){
+        text(cv,"No friends yet",card.centerX(),H*0.36f,4.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+        wrapText(cv,"Tap ADD FRIEND and paste a friend's TA-PROFILE code, or SHARE MY CODE so they can add you.",
+          card.centerX(),H*0.45f,3f,0xFFB0BEC5,34);
+      }else{
+        float y=H*0.205f;
+        for(int i=0;i<Math.min(5,friends.size());i++){
+          ProfileSocial.Profile f=friends.get(i);
+          RectF row=new RectF(card.left+U*2,y,card.right-U*2,y+U*10.5f);
+          panel(cv,row,0xCC0D2440,0xFF1E5A78);
+          drawAvatar(cv,row.left+U*6,row.centerY(),U*4.2f,f.avatarIcon,f.avatarColor,f.initials());
+          text(cv,f.name,row.left+U*12,row.centerY()-U*0.6f,3.6f,0xFFFFFFFF,Paint.Align.LEFT,true);
+          text(cv,"Level "+f.level+" • Wins "+f.wins+" • Tags "+f.kills,row.left+U*12,row.centerY()+U*3.4f,2.6f,0xFF9FB6C9,Paint.Align.LEFT,false);
+          btn(cv,"friend_invite_"+i,"INVITE",new RectF(row.right-U*27,row.top+U*1.6f,row.right-U*14.5f,row.bottom-U*1.6f),0xFF69F0AE,false);
+          btn(cv,"friend_remove_"+i,"REMOVE",new RectF(row.right-U*13.5f,row.top+U*1.6f,row.right-U*1.2f,row.bottom-U*1.6f),0xFFFF5252,false);
+          y+=U*11.6f;}
+        if(friends.size()>5)text(cv,"+ "+(friends.size()-5)+" more friend(s) saved",card.centerX(),y+U*2,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);
+      }
+      btns(cv,UiLayout.friends(),null);
+      text(cv,"INVITE creates an online room and shares the code with your friend.",
+        W*0.76f,H*0.42f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
+      text(cv,"My code:",W*0.76f,H*0.50f,2.7f,0xFF9FB6C9,Paint.Align.CENTER,false);
+      wrapText(cv,ProfileSocial.friendCode(myProfile()),W*0.76f,H*0.55f,2.5f,0xFF00E5FF,30);}
+    void drawUpdate(Canvas cv){
+      header(cv,"UPDATE","In-game update from GitHub — profile, friends and settings stay safe");
+      drawLogo(cv,W/2,H*0.27f,U*7.5f,1f);
+      text(cv,"TagArena AR  v"+UpdateLogic.CURRENT_VERSION,W/2,H*0.415f,5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      if(pendingRelease!=null)
+        text(cv,"NEW VERSION  v"+pendingRelease.version()+"  AVAILABLE",W/2,H*0.465f,4f,0xFF69F0AE,Paint.Align.CENTER,true);
+      float y=H*0.515f;
+      for(String line:updateStatus.split("\n")){wrapText(cv,line,W/2,y,3f,0xFFFFFFFF,66);y+=U*4.6f;}
+      if(pendingRelease!=null&&pendingRelease.notes.length()>0){
+        String notes=y<H*0.60f?UpdateLogic.shortNotes(pendingRelease.notes,2):"";
+        for(String line:notes.split("\n")){wrapText(cv,line,W/2,y,2.6f,0xFFB0BEC5,72);y+=U*4f;}}
+      if(updateBusy||updateProgress>=0){
+        RectF bar=new RectF(W*0.27f,H*0.645f,W*0.73f,H*0.675f);
+        panel(cv,bar,0xAA000000,0xFF00B8D4);
+        float frac=updateProgress<0?(0.5f+0.5f*(float)Math.sin(System.currentTimeMillis()/240.0)):updateProgress/100f;
+        p.setColor(0xFF00E5FF);cv.drawRect(bar.left,bar.top,bar.left+bar.width()*frac,bar.bottom,p);
+        text(cv,updatePhase+(updateProgress>=0?"  "+updateProgress+"%":""),W/2,H*0.632f,2.9f,0xFF00E5FF,Paint.Align.CENTER,true);}
+      // one primary action at a time: install when update known, else check
+      for(UiLayout.Btn b:UiLayout.update()){
+        if(b.action.equals("update_install")&&pendingRelease==null)continue;
+        if(b.action.equals("update_now")&&pendingRelease!=null)continue;
+        btn(cv,b.action,updateBusy?"WORKING...":b.label,mapRect(b),0xFF69F0AE,pendingRelease!=null);}
+      text(cv,"Only the game updates — Android installs over the old version and keeps your data.",
+        W/2,H*0.86f,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawPicker(Canvas cv){
+      if(pickerKey==null)return;
+      long now=System.currentTimeMillis();
+      float in=easeOut((now-pickerOpenedAt)/240f);
+      p.setColor(((int)(170*in)<<24)|0x000000);cv.drawRect(0,0,W,H,p);
+      float slide=(1f-in)*H*0.10f;
+      RectF sheet=new RectF(W*0.13f,H*0.16f+slide,W*0.87f,H*0.94f+slide);
+      panel(cv,sheet,0xF2081A33,0xFF00E5FF);
+      text(cv,pickerTitle,W/2,H*0.245f+slide,5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"Tap to choose — applies and saves instantly",W/2,H*0.282f+slide,2.7f,0xFF9FB6C9,Paint.Align.CENTER,false);
+      if(pickerKey.equals("set_sensitivity")){
+        text(cv,String.format(Locale.US,"%.1f",sensitivity),W/2,H*0.52f+slide,11,0xFF00E5FF,Paint.Align.CENTER,true);
+        text(cv,"0.5 = slow and steady   •   2.0 = very fast",W/2,H*0.60f+slide,2.9f,0xFFB0BEC5,Paint.Align.CENTER,false);
+        for(UiLayout.Btn b:UiLayout.pickerStepper()){
+          RectF r=mapRect(b);r.offset(0,slide);
+          btn(cv,b.action,b.label,r,0xFF00B8D4,false);}
+        return;}
+      List<UiLayout.Btn> rows=UiLayout.picker(pickerOptions.length);
+      for(int i=0;i<pickerOptions.length&&i<rows.size();i++){
+        UiLayout.Btn b=rows.get(i);RectF r=mapRect(b);r.offset(0,slide);
+        boolean sel=i==pickerSelected;
+        btn(cv,b.action,(sel?"✓  ":"")+pickerOptions[i],r,sel?0xFF69F0AE:0xFF00B8D4,sel);}
+      UiLayout.Btn close=rows.get(rows.size()-1);
+      RectF cr=mapRect(close);cr.offset(0,slide);
+      btn(cv,close.action,close.label,cr,0xFFFF5252,false);}
+    void drawMenuBg(Canvas cv){ // v2.1 premium: aurora gradient, animated rings, stars, grid floor
+      long now=System.currentTimeMillis();
+      LinearGradient g=new LinearGradient(0,0,W,H,0xFF010816,0xFF0A2450,Shader.TileMode.CLAMP);
       p.setShader(g);cv.drawRect(0,0,W,H,p);p.setShader(null);
+      float drift=(float)Math.sin(now/2600.0)*W*0.05f;
+      RadialGradient aurora=new RadialGradient(W*0.78f+drift,H*0.10f,W*0.55f,0x3300E5FF,0x00000000,Shader.TileMode.CLAMP);
+      p.setShader(aurora);cv.drawRect(0,0,W,H,p);p.setShader(null);
+      RadialGradient aurora2=new RadialGradient(W*0.08f-drift,H*0.92f,W*0.45f,0x2269F0AE,0x00000000,Shader.TileMode.CLAMP);
+      p.setShader(aurora2);cv.drawRect(0,0,W,H,p);p.setShader(null);
+      for(int i=0;i<46;i++){float sx=((i*137.5f)%100)/100f*W,sy=((i*89.3f)%62)/100f*H;
+        float tw=0.35f+0.65f*(float)Math.abs(Math.sin(now/900.0+i));
+        p.setColor(((int)(140*tw)<<24)|0xBFEFFF);cv.drawCircle(sx,sy,U*0.22f,p);}
       p.setStyle(Paint.Style.STROKE);
-      for(int i=0;i<5;i++){p.setColor(0x2200E5FF);p.setStrokeWidth(U*0.3f);
-        cv.drawCircle(W*0.5f,H*0.30f,U*(10+i*7),p);}
-      p.setColor(0x3300E5FF);
-      for(int i=0;i<=10;i++){float x=W*i/10f;cv.drawLine(W*0.5f+(x-W*0.5f)*0.25f,H*0.72f,x,H,p);}
-      for(int i=0;i<5;i++){float y=H*0.72f+(H*0.28f)*(i*i)/16f;cv.drawLine(0,y,W,y,p);}
+      for(int i=0;i<4;i++){p.setColor(0x1C00E5FF);p.setStrokeWidth(U*0.3f);
+        float rr=U*(12+i*8)+ (float)Math.sin(now/1400.0+i)*U*0.5f;
+        cv.drawCircle(W*0.20f,H*0.34f,rr,p);}
+      p.setColor(0x2A00E5FF);
+      for(int i=0;i<=12;i++){float x=W*i/12f;cv.drawLine(W*0.5f+(x-W*0.5f)*0.22f,H*0.78f,x,H,p);}
+      for(int i=0;i<5;i++){float y=H*0.78f+(H*0.22f)*(i*i)/16f;cv.drawLine(0,y,W,y,p);}
       p.setStyle(Paint.Style.FILL);}
     /** Final approved TagArena AR logo (logo-game.webp): hologram soldier locked
         in a premium cyan crosshair+tag, red target dot, deep navy. Drawn from the embedded
@@ -1103,16 +1519,31 @@ public class MainActivity extends Activity implements SensorEventListener {
       RectF bar=new RectF(W*0.36f,H*0.845f,W*0.64f,H*0.862f);
       panel(cv,bar,0xAA0B1C2A,0xFF00B8D4);p.setColor(0xFF00E5FF);
       cv.drawRect(bar.left,bar.top,bar.left+bar.width()*Math.min(1f,(now-splashAt)/1200f),bar.bottom,p);
-      text(cv,"v2.0",W/2,H*0.91f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
+      text(cv,"v"+UpdateLogic.CURRENT_VERSION,W/2,H*0.91f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
     void drawMenu(Canvas cv){
-      float bob=(float)Math.sin(System.currentTimeMillis()/650.0)*U*0.35f;
-      drawLogo(cv,W/2,H*0.085f+bob,U*5.2f,1f);
-      text(cv,"TAG ARENA AR",W/2,H*0.185f+bob,8.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
-      text(cv,"Real-room AR shooter • "+Weapons.ALL.size()+" weapons • No database • Friend/Public = ONLINE, Practice = OFFLINE",W/2,H*0.245f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      long now=System.currentTimeMillis();
+      float bob=(float)Math.sin(now/650.0)*U*0.35f;
+      // hero identity panel (left)
+      RectF hero=new RectF(W*0.045f,H*0.115f,W*0.385f,H*0.795f);
+      panel(cv,hero,0xD9081A33,0xFF00B8D4);
+      drawLogo(cv,hero.centerX(),H*0.30f+bob,U*10.5f,1f);
+      text(cv,"TAG ARENA",hero.centerX(),H*0.50f,7.2f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"A R",hero.centerX(),H*0.555f,5f,0xFF00E5FF,Paint.Align.CENTER,true);
+      ProfileSocial.Profile me=myProfile();
+      drawAvatar(cv,W*0.105f,H*0.655f,U*4.6f,avatarIcon,avatarColor,me.initials());
+      text(cv,me.name,W*0.155f,H*0.645f,4.2f,0xFFFFFFFF,Paint.Align.LEFT,true);
+      text(cv,"Level "+me.level+"  •  "+myXp()+" XP",W*0.155f,H*0.69f,2.9f,0xFFFFD740,Paint.Align.LEFT,false);
+      text(cv,"Wins "+me.wins+"  •  Tags "+me.kills+"  •  Matches "+me.matches,hero.centerX(),H*0.755f,2.6f,0xFF9FB6C9,Paint.Align.CENTER,false);
+      // mode cards (right) with subtitles
       btns(cv,UiLayout.menu(),sel("auto_public"));
-      text(cv,"Clear your play space. Watch where you walk!",W/2,H*0.805f,2.8f,0xFFFFCC80,Paint.Align.CENTER,true);
-      text(cv,statsLine()+"  •  v2.0",W/2,H*0.855f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);}
-
+      text(cv,"Anyone can join • internet needed",W*0.687f,H*0.235f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      text(cv,"Hologram bots • works offline",W*0.687f,H*0.348f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      text(cv,"18 weapons • low-life cover finder • night vision • no database",
+        W*0.687f,H*0.545f,2.8f,0xFFCFD8DC,Paint.Align.CENTER,false);
+      text(cv,"Clear your play space. Watch where you walk!",W*0.687f,H*0.60f,3f,0xFFFFCC80,Paint.Align.CENTER,true);
+      text(cv,"Engineered by Shahriar Hasan  •  v"+UpdateLogic.CURRENT_VERSION,W*0.687f,H*0.655f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
+      if(friends.size()>0)text(cv,friends.size()+" friend(s) saved — invite them from FRIENDS",
+        W*0.687f,H*0.705f,2.8f,0xFF69F0AE,Paint.Align.CENTER,false);}
     void wrapText(Canvas cv,String str,float cx,float y,float size,int color,int maxChars){
       String rest=str==null?"":str;
       while(rest.length()>0){
@@ -1262,16 +1693,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         RectF r=mapRect(b);
         btn(cv,b.action,b.action.equals("share_invite")&&(netIsManual&&!amHost)?"SHARE REPLY CODE":b.label,r,0xFF00B8D4,false);}}
     void drawSettings(Canvas cv){
-      text(cv,"SETTINGS",W/2,H*0.12f,6,0xFFFFFFFF,Paint.Align.CENTER,true);
+      header(cv,"SETTINGS","Tap any row to choose — like a date / male-female picker");
       btns(cv,UiLayout.settings(),null);
-      float[] tr=UiLayout.SENS_TRACK;RectF track=new RectF(mapX(tr[0]),mapY(tr[1]),mapX(tr[0]+tr[2]),mapY(tr[1]+tr[3]));
-      text(cv,"AIM SENSITIVITY: "+String.format(Locale.US,"%.1f",sensitivity),W*0.14f,H*0.325f,3,0xFF00E5FF,Paint.Align.LEFT,true);
-      panel(cv,track,0xB3121E2E,0xFF00B8D4);
-      float kx=track.left+track.width()*((sensitivity-0.5f)/1.5f);
-      p.setColor(0xFF00E5FF);cv.drawCircle(kx,track.centerY(),U*2.6f,p);
-      text(cv,"All settings save on this phone only.",W/2,H*0.905f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
+      text(cv,"Every option opens a clean picker. All settings save on this phone only.",
+        W/2,H*0.905f,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);}
     void drawSettings2(Canvas cv){
-      text(cv,"MORE OPTIONS",W/2,H*0.10f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      header(cv,"MORE OPTIONS","Tap any row to choose");
       btns(cv,UiLayout.settings2(),null);}
     void drawLoadout(Canvas cv){
       text(cv,"WEAPONS / LOADOUT",W/2,H*0.09f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
@@ -1313,7 +1740,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         "• NIGHT: night vision for dark rooms (AUTO detects darkness, torch lights room).",
         "• HUD EDITOR (Settings/Pause): drag every button anywhere, size/opacity,",
         "  left-handed preset, reset. Saved on your phone.",
-        "","SAFETY: Clear furniture/trip hazards. Never run while looking at the phone.",
+        "• PROFILE: your name/avatar/level/stats. Share your profile code;",
+        "  FRIENDS: add by code, INVITE sends a match room code.",
+        "• UPDATE (menu/Settings): checks GitHub, downloads + installs the",
+        "  new version in-game. Profile/friends/settings are preserved.","SAFETY: Clear furniture/trip hazards. Never run while looking at the phone.",
         "Do not play in public places where people may misunderstand. Play safe!"};
       String[] lines=helpPage==0?page1:page2;
       float y=H*0.20f;for(String l:lines){if(l.length()>0)
@@ -1684,13 +2114,12 @@ public class MainActivity extends Activity implements SensorEventListener {
       int act=e.getActionMasked();int idx=e.getActionIndex();int pid=e.getPointerId(idx);
       float x=e.getX(idx),y=e.getY(idx);
       if(act==MotionEvent.ACTION_DOWN||act==MotionEvent.ACTION_POINTER_DOWN){
-        if(screen==Screen.SPLASH){screen=Screen.MENU;return true;}
-        if(screen==Screen.SETTINGS){float[] tr=UiLayout.SENS_TRACK;
-          RectF track=new RectF(mapX(tr[0]),mapY(tr[1]),mapX(tr[0]+tr[2]),mapY(tr[1]+tr[3])+U*4);
-          if(track.contains(x,y)){pointerRole.put(pid,"sens");setSens(x,track);return true;}}
+        if(screen==Screen.SPLASH){screen=nameSet?Screen.MENU:Screen.NAME_SETUP;return true;}
+
         BtnPx hit=null;for(int i=buttons.size()-1;i>=0;i--)if(buttons.get(i).r.contains(x,y)){hit=buttons.get(i);break;}
         if(screen==Screen.RESULT&&hit!=null&&!hit.action.equals("rematch")&&!hit.action.equals("quit_match"))hit=null;
-        if(paused&&screen==Screen.GAME&&hit!=null&&!(hit.action.equals("resume")||hit.action.equals("restart")
+        if(pickerKey!=null&&hit!=null&&!hit.action.startsWith("picker_"))hit=null;
+        if(paused&&screen==Screen.GAME&&pickerKey==null&&hit!=null&&!(hit.action.equals("resume")||hit.action.equals("restart")
           ||hit.action.equals("quit_match")||hit.action.equals("hud_editor")||hit.action.equals("torch")
           ||hit.action.equals("reconnect")))hit=null;
         if(hit!=null){

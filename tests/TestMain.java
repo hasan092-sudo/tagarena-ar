@@ -165,7 +165,7 @@ public class TestMain{
     left.reset(true);
     check("hud reset restores defaults",left.get("fire").cx==0.920f&&left.get("joystick").cx==0.09f);
     // editor + public screens tap-through (also covered by allScreens loop above)
-    check("menu has auto public",UiLayout.hitTest(UiLayout.menu(),0.5f,0.347f).action.equals("auto_public"));
+    check("menu has auto public",UiLayout.hitTest(UiLayout.menu(),0.68f,0.20f).action.equals("auto_public"));
     check("settings has hud editor",UiLayout.settings().stream().anyMatch(b->b.action.equals("hud_editor")));
     check("pause has hud editor",UiLayout.pause().stream().anyMatch(b->b.action.equals("hud_editor")));
 
@@ -375,7 +375,74 @@ public class TestMain{
     check("menu labels online/offline/no-internet",
       UiLayout.menu().stream().anyMatch(b->b.label.contains("ONLINE"))
       &&UiLayout.menu().stream().anyMatch(b->b.label.contains("OFFLINE"))
-      &&UiLayout.menu().stream().anyMatch(b->b.label.contains("no internet")));
+      &&UiLayout.menu().stream().anyMatch(b->b.label.toLowerCase().contains("no internet")));
+    // ---- v2.1: update check logic ----
+    check("version compare newer",UpdateLogic.compareVersions("2.1.0","2.0.0")>0
+      &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
+    check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
+      &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
+    check("current version is 2.1.0",UpdateLogic.CURRENT_VERSION.equals("2.1.0"));
+    String ghJson="{\"tag_name\":\"v2.2.0\",\"name\":\"TagArena AR v2.2.0\","
+      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.2.0\","
+      +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
+      +"\"assets\":[{\"name\":\"notes.txt\",\"size\":10,\"browser_download_url\":\"https://x/notes.txt\"},"
+      +"{\"name\":\"TagArenaAR-v2.2.apk\",\"size\":234567,\"browser_download_url\":"
+      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.2.0/TagArenaAR-v2.2.apk\"}]}";
+    UpdateLogic.Release rel=UpdateLogic.parseLatest(ghJson);
+    check("github release parsed",rel!=null&&rel.version().equals("2.2.0")
+      &&rel.apkUrl.endsWith("TagArenaAR-v2.2.apk")&&rel.apkSize==234567
+      &&rel.notes.contains("Better UI")&&UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION));
+    check("github no-apk rejected",UpdateLogic.parseLatest("{\"tag_name\":\"v9.0.0\",\"assets\":[]}")==null);
+    check("github garbage rejected",UpdateLogic.parseLatest("not json")==null&&UpdateLogic.parseLatest(null)==null);
+    check("short notes capped",UpdateLogic.shortNotes("a\nb\nc\nd\ne",2).contains("…"));
+    // ---- v2.1: profile / friend codes ----
+    ProfileSocial.Profile me=new ProfileSocial.Profile("TAAB23CD45","Rahim Uddin",2,3,7,12,40,20,"Assault Rifle");
+    String pcode=ProfileSocial.profileCode(me);
+    ProfileSocial.Profile pdec=ProfileSocial.decode("Add me! "+pcode+" thanks");
+    check("profile code roundtrip",pdec!=null&&pdec.id.equals(me.id)&&pdec.name.equals("Rahim Uddin")
+      &&pdec.level==7&&pdec.wins==12&&pdec.kills==40&&pdec.matches==20&&pdec.favWeapon.equals("Assault Rifle")
+      &&pdec.avatarIcon==2&&pdec.avatarColor==3);
+    ProfileSocial.Profile fdec=ProfileSocial.decode(ProfileSocial.friendCode(me));
+    check("friend code roundtrip",fdec!=null&&fdec.id.equals(me.id)&&fdec.name.equals("Rahim Uddin"));
+    check("tampered code rejected",ProfileSocial.decode(pcode.substring(0,pcode.length()-1)+"0")==null
+      ||ProfileSocial.decode(pcode+"X")==null);
+    check("garbage code rejected",ProfileSocial.decode("hello")==null&&ProfileSocial.decode(null)==null
+      &&ProfileSocial.decode("TA-PROFILE-!!!.1234")==null);
+    check("name sanitized",ProfileSocial.sanitizeName("  A|B\nC  ").equals("A B C")
+      &&ProfileSocial.sanitizeName("12345678901234567890").length()<=18);
+    check("generated name + id valid",ProfileSocial.generatedName(new Random(1)).contains("-")
+      &&ProfileSocial.validId(ProfileSocial.newPlayerId(new Random(2))));
+    check("xp/level monotonic",ProfileSocial.levelForXp(0)==1
+      &&ProfileSocial.levelForXp(ProfileSocial.xpFor(20,12,40,5))>1
+      &&ProfileSocial.xpIntoLevel(150)<ProfileSocial.xpForNextLevel(150));
+    List<ProfileSocial.Profile> fl=new ArrayList<ProfileSocial.Profile>();
+    check("add friend",ProfileSocial.addFriend(fl,me,"TAZZZZ9999")==1&&fl.size()==1);
+    check("re-add friend refreshes no dupe",ProfileSocial.addFriend(fl,me,"TAZZZZ9999")==0&&fl.size()==1);
+    check("cannot add self",ProfileSocial.addFriend(fl,me,me.id)==-1&&fl.size()==1);
+    List<ProfileSocial.Profile> fl2=ProfileSocial.parseFriends(ProfileSocial.serializeFriends(fl));
+    check("friends serialize roundtrip",fl2.size()==1&&fl2.get(0).name.equals("Rahim Uddin"));
+    check("share text carries code",ProfileSocial.shareText(me).contains(pcode));
+    check("initials",me.initials().equals("RU"));
+    // ---- v2.1: pickers + new screens present, tap-through via allScreens ----
+    check("menu has profile/friends/update",UiLayout.menu().stream().anyMatch(b->b.action.equals("profile"))
+      &&UiLayout.menu().stream().anyMatch(b->b.action.equals("friends"))
+      &&UiLayout.menu().stream().anyMatch(b->b.action.equals("update_check")));
+    check("settings sensitivity is picker row",UiLayout.settings().stream()
+      .anyMatch(b->b.action.equals("set_sensitivity")));
+    check("settings update row",UiLayout.settings().stream().anyMatch(b->b.action.equals("update_check")));
+    check("picker 8 options + close",UiLayout.picker(8).size()==9
+      &&UiLayout.picker(8).get(8).action.equals("picker_close"));
+    check("picker stepper",UiLayout.pickerStepper().size()==3);
+    check("profile screen actions",UiLayout.profile().stream().anyMatch(b->b.action.equals("profile_share"))
+      &&UiLayout.profile().stream().anyMatch(b->b.action.equals("profile_import")));
+    check("friends screen actions",UiLayout.friends().stream().anyMatch(b->b.action.equals("friend_add")));
+    // every screen (incl new) buttons on-screen + pairwise non-overlap
+    for(List<UiLayout.Btn> scr:UiLayout.allScreens()){
+      for(UiLayout.Btn b:scr)check("on-screen "+b.action,b.x>=0&&b.y>=0&&b.x+b.w<=1.001f&&b.y+b.h<=1.001f);
+      for(int i=0;i<scr.size();i++)for(int j=i+1;j<scr.size();j++){
+        UiLayout.Btn A=scr.get(i),B=scr.get(j);
+        boolean overlap=A.x<B.x+B.w&&B.x<A.x+A.w&&A.y<B.y+B.h&&B.y<A.y+A.h;
+        check("no overlap "+A.action+"/"+B.action,!overlap);}}
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

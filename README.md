@@ -54,10 +54,20 @@ direct connection. Nothing is stored on a server.
 - **Pickups:** scan the floor for ammo, missiles, medkits, armour and grenades.
 - **Extras:** killstreaks (UAV radar, shield, missile rain), perks, frag/smoke/flash
   grenades, decoy hologram, ping markers, quick-chat, weapon colours, flashlight/night mode.
-- **Settings:** Bangla/English, sensitivity, gyro aim, auto-fire, aim assist, crosshair
-  style/colour, HUD size/opacity, left-handed mode, volumes, vibration power, FPS counter,
-  colourblind mode, damage numbers and graphics quality.
-- Local stats only — profile, settings and scores stay on the phone.
+- **Your own profile:** set your own player name (first-run prompt, editable anytime),
+  avatar icon/colour, level/XP, wins/tags/matches/accuracy/favourite weapon. Share your
+  profile card + code through the system share sheet; anyone can import the code to add you.
+- **Friends:** local friends list, add by profile/friend code, invite a friend straight
+  into an online match room, remove friends. No account, no database — codes carry the
+  profile snapshot, the list stays on your phone.
+- **In-game update check:** UPDATE on the menu (or in Settings) checks GitHub Releases,
+  shows what is new, downloads with progress and opens the Android installer. Android
+  installs over the old version, so profile, friends, settings and stats are preserved.
+- **Settings as pickers:** every option is a tap-to-change row opening a clean picker
+  sheet (like date-of-birth / male-female selectors) — current value shown, applies and
+  saves instantly. Sensitivity uses −/+ steppers. Bangla/English, gyro aim, auto-fire,
+  aim assist, crosshair, HUD, volumes, night vision and more.
+- Local stats only — profile, friends, settings and scores stay on the phone.
 
 ## Download
 

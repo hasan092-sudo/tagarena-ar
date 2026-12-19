@@ -10,7 +10,7 @@ rm -rf build && mkdir -p build/classes build/dex build/res
 echo "== unit tests =="
 javac -encoding UTF-8 -d build/test-classes src/com/shahriar/tagarena/Weapons.java src/com/shahriar/tagarena/GameLogic.java \
   src/com/shahriar/tagarena/UiLayout.java src/com/shahriar/tagarena/HudLayout.java \
-  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java tests/TestMain.java
+  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java tests/TestMain.java
 java -cp build/test-classes com.shahriar.tagarena.TestMain | tee build/test-output.txt
 echo "== no-dead-options: every UiLayout action handled in MainActivity =="
 python3 - <<'PY'
@@ -18,9 +18,9 @@ import re,sys,pathlib
 ui=pathlib.Path("src/com/shahriar/tagarena/UiLayout.java").read_text()
 main=pathlib.Path("src/com/shahriar/tagarena/MainActivity.java").read_text()
 actions=set(re.findall(r'new Btn\("([a-z_]+)"',ui))
-missing=[a for a in sorted(actions) if f'"{a}"' not in main and not a.startswith("weapon_") and not a.startswith("public_join_") and not a.startswith("hudctl_")]
+missing=[a for a in sorted(actions) if f'"{a}"' not in main and not a.startswith("weapon_") and not a.startswith("public_join_") and not a.startswith("hudctl_") and not a.startswith("picker_") and not a.startswith("friend_invite_") and not a.startswith("friend_remove_")]
 # weapon_* handled via startsWith; in-game actions:
-ingame=["fire","aim","reload","switch","wheel","grenade","grenade_type","scan","pickup","chat","pause","joystick","cover","crouch","shield","decoy","ping_marker","auto_public","public_refresh","public_host_now","hud_editor","hud_done","night","night_toggle","set_night_mode","set_night_red","set_torch","hud_reset","hud_left","dm_time","help_page"]
+ingame=["fire","aim","reload","switch","wheel","grenade","grenade_type","scan","pickup","chat","pause","joystick","cover","crouch","shield","decoy","ping_marker","auto_public","public_refresh","public_host_now","hud_editor","hud_done","night","night_toggle","set_night_mode","set_night_red","set_torch","hud_reset","hud_left","dm_time","help_page","profile","friends","update_check","update_now","update_install","name_enter","name_skip","profile_name","profile_avatar_icon","profile_avatar_color","profile_share","profile_copy","profile_import","friend_add","friend_share_mine","set_sensitivity","picker_close","picker_minus","picker_plus"]
 missing+= [a for a in ingame if f'"{a}"' not in main]
 print("actions checked:",len(actions)+len(ingame),"missing:",missing)
 sys.exit(1 if missing else 0)
@@ -30,7 +30,7 @@ javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR" -d build/classes src/com/s
 $BT/d8 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 3 --version-name 2.0.0
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 4 --version-name 2.1.0
 cd build/dex && zip -q ../unsigned.apk classes.dex && cd ../..
 $BT/zipalign -f 4 build/unsigned.apk build/aligned.apk
 if [ ! -f tagarena.keystore ]; then
@@ -42,8 +42,8 @@ if [ ! -f tagarena.keystore ]; then
 fi
 PASS=$(cat .keystore-pass)
 $BT/apksigner sign --ks tagarena.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out TagArenaAR-v2.0.apk build/aligned.apk
-$BT/apksigner verify --verbose TagArenaAR-v2.0.apk | head -5
+  --out TagArenaAR-v2.1.apk build/aligned.apk
+$BT/apksigner verify --verbose TagArenaAR-v2.1.apk | head -5
 cp build/test-output.txt test-output.txt
 rm -rf build
-ls -lh TagArenaAR-v2.0.apk
+ls -lh TagArenaAR-v2.1.apk

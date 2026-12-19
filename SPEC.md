@@ -150,3 +150,26 @@ He reported, and every item must be root-cause fixed and regression-tested:
   checklist in BUILD-REPORT.md with pass/fail per item; anything failing is fixed or removed,
   never shipped broken or hidden. Honest limit remains: phone-only paths are only proven on
   his phone, so report exactly those instead of claiming perfection.
+
+## v2.1 order 2026-12-19 late night (Shahriar)
+1. In-game UPDATE CHECK option: tap -> checks GitHub releases for a newer version; if found,
+   downloads and installs the update in-game (only the update is applied, profile/settings/
+   friends/stats preserved); if already latest, says so clearly. Progress + real errors,
+   never silent. (APK is small; Android installs over the old version keeping data — do not
+   claim byte-level delta patching that does not exist.)
+2. Player name: currently shows Shahriar's name for everyone — each player sets their OWN
+   name (first-run prompt + editable in profile), used in matches/public/friends.
+3. Own profile for everyone, shareable: profile screen (name, avatar colour/icon, level,
+   stats, favourite weapon), share via profile card/code/QR + system share sheet; importing
+   a shared profile code adds that player. All local, no database/account.
+4. Add Friend option: friends list on phone, add by friend code/QR/profile share, see list,
+   invite a friend straight into a match (host room + share code/invite), remove friend.
+5. ALL options become tap-to-change selectors like date-of-birth / male-female pickers:
+   every setting is a tappable row opening a clean picker (list/wheel/segmented choices),
+   no fiddly sliders-only controls; current value shown on the row.
+6. UI/interface/animation/design still not good enough (his verdict, with 😭): another full
+   professional redesign pass — premium studio look, smooth purposeful animation everywhere,
+   clean layout, no clutter/overlap, original. Use best UI/UX skills, download if needed.
+- Ship v2.1.0 same key/package, only latest APK; publish GitHub, delete v2.0.0 release after.
+  Update-check must point at hasan092-sudo/tagarena-ar releases. Phone-only paths labelled
+  untested until he confirms; never claim UI is fixed before his verdict.
