@@ -381,15 +381,15 @@ public class TestMain{
       &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
     check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
       &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
-    check("current version is 2.1.0",UpdateLogic.CURRENT_VERSION.equals("2.1.0"));
-    String ghJson="{\"tag_name\":\"v2.2.0\",\"name\":\"TagArena AR v2.2.0\","
-      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.2.0\","
+    check("current version is 2.2.0",UpdateLogic.CURRENT_VERSION.equals("2.2.0"));
+    String ghJson="{\"tag_name\":\"v2.3.0\",\"name\":\"TagArena AR v2.3.0\","
+      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.3.0\","
       +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
       +"\"assets\":[{\"name\":\"notes.txt\",\"size\":10,\"browser_download_url\":\"https://x/notes.txt\"},"
       +"{\"name\":\"TagArenaAR-v2.2.apk\",\"size\":234567,\"browser_download_url\":"
-      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.2.0/TagArenaAR-v2.2.apk\"}]}";
+      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.3.0/TagArenaAR-v2.2.apk\"}]}";
     UpdateLogic.Release rel=UpdateLogic.parseLatest(ghJson);
-    check("github release parsed",rel!=null&&rel.version().equals("2.2.0")
+    check("github release parsed",rel!=null&&rel.version().equals("2.3.0")
       &&rel.apkUrl.endsWith("TagArenaAR-v2.2.apk")&&rel.apkSize==234567
       &&rel.notes.contains("Better UI")&&UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION));
     check("github no-apk rejected",UpdateLogic.parseLatest("{\"tag_name\":\"v9.0.0\",\"assets\":[]}")==null);
@@ -443,6 +443,100 @@ public class TestMain{
         UiLayout.Btn A=scr.get(i),B=scr.get(j);
         boolean overlap=A.x<B.x+B.w&&B.x<A.x+A.w&&A.y<B.y+B.h&&B.y<A.y+A.h;
         check("no overlap "+A.action+"/"+B.action,!overlap);}}
+
+    // ---- v2.2: profile auto-sync (name/avatar propagate to friends) ----
+    ProfileSocial.Profile rahim=new ProfileSocial.Profile("TAAB23CD45","Rahim",2,3,7,12,40,20,"Assault Rifle");
+    rahim.syncSecret="SecretKey12345";rahim.updatedAt=1000;
+    String pcode2=ProfileSocial.profileCode(rahim);
+    ProfileSocial.Profile pdec2=ProfileSocial.decode(pcode2);
+    check("v2 profile code carries sync secret",pdec2!=null
+      &&"SecretKey12345".equals(pdec2.syncSecret)&&pdec2.updatedAt==1000);
+    ProfileSocial.Profile fdec2=ProfileSocial.decode(ProfileSocial.friendCode(rahim));
+    check("v2 friend code carries sync secret",fdec2!=null&&"SecretKey12345".equals(fdec2.syncSecret));
+    List<ProfileSocial.Profile> syncFriends=new ArrayList<ProfileSocial.Profile>();
+    ProfileSocial.addFriend(syncFriends,pdec2,"TAZZZZ9999");
+    ProfileSocial.Profile renamed=new ProfileSocial.Profile("TAAB23CD45","Rahim Pro",5,1,8,13,44,21,"Sniper");
+    renamed.syncSecret="SecretKey12345";renamed.updatedAt=2000;
+    check("name change auto-syncs to friend",
+      SocialSync.applyProfileUpdate(syncFriends,SocialSync.encodeProfileUpdate(renamed),"TAZZZZ9999")==1
+      &&syncFriends.get(0).name.equals("Rahim Pro")&&syncFriends.get(0).avatarIcon==5
+      &&syncFriends.get(0).level==8);
+    check("stale profile update ignored (newest wins)",
+      SocialSync.applyProfileUpdate(syncFriends,SocialSync.encodeProfileUpdate(rahim),"TAZZZZ9999")==0
+      &&syncFriends.get(0).name.equals("Rahim Pro"));
+    ProfileSocial.Profile spoof=new ProfileSocial.Profile("TAAB23CD45","Hacker",0,0,99,0,0,0,"");
+    spoof.syncSecret="WrongSecret999";spoof.updatedAt=3000;
+    check("spoofed profile update rejected (wrong secret)",
+      SocialSync.applyProfileUpdate(syncFriends,SocialSync.encodeProfileUpdate(spoof),"TAZZZZ9999")==0
+      &&syncFriends.get(0).name.equals("Rahim Pro"));
+    String tampered=SocialSync.encodeProfileUpdate(renamed).replace("Rahim Pro","Rahim Bro");
+    check("tampered profile update rejected",
+      SocialSync.applyProfileUpdate(syncFriends,tampered,"TAZZZZ9999")==0);
+    check("unknown player update ignored",
+      SocialSync.applyProfileUpdate(new ArrayList<ProfileSocial.Profile>(),
+        SocialSync.encodeProfileUpdate(renamed),"TAZZZZ9999")==0);
+    check("profile topic keyed by id",
+      SocialSync.profileTopic("TAAB23CD45").equals("tagarena/profile/v1/TAAB23CD45"));
+    // ---- v2.2: chat protocol + store ----
+    check("dm topic deterministic both sides",
+      SocialSync.dmTopic("TAAB23CD45","TAZZZZ9999").equals(SocialSync.dmTopic("TAZZZZ9999","TAAB23CD45")));
+    SocialSync.Msg cm1=new SocialSync.Msg("TAAB23CD45-100-aa","dm:TAZZZZ9999","TAAB23CD45","Rahim","Hello | friend\nGG",100,true);
+    cm1.text=SocialSync.sanitizeText(cm1.text);
+    SocialSync.Msg cm1d=SocialSync.decodeChat(SocialSync.encodeChat(cm1));
+    check("chat encode/decode roundtrip",cm1d!=null&&cm1d.text.equals("Hello | friend GG")
+      &&cm1d.senderId.equals("TAAB23CD45")&&cm1d.ts==100);
+    check("chat garbage rejected",SocialSync.decodeChat("hello")==null
+      &&SocialSync.decodeChat("TACHAT1|x|dm:TAZZZZ9999|BAD|1|QQ|QQ")==null
+      &&SocialSync.sanitizeText("   ").length()==0
+      &&SocialSync.sanitizeText(new String(new char[900]).replace('\0','a')).length()==500);
+    SocialSync.ChatStore store=new SocialSync.ChatStore();
+    SocialSync.Msg in1=new SocialSync.Msg("TAZZZZ9999-200-bb","dm:TAZZZZ9999","TAZZZZ9999","Karim","hi",200,false);
+    in1.read=false;
+    SocialSync.Msg in0=new SocialSync.Msg("TAZZZZ9999-150-cc","dm:TAZZZZ9999","TAZZZZ9999","Karim","earlier",150,false);
+    in0.read=false;
+    check("chat add + dedupe",store.add(in1)&&!store.add(in1)&&store.add(in0)
+      &&store.thread("dm:TAZZZZ9999").size()==2);
+    check("chat ordered by time",store.thread("dm:TAZZZZ9999").get(0).id.equals(in0.id)
+      &&store.last("dm:TAZZZZ9999").id.equals(in1.id));
+    check("chat unread + mark read",store.unread("dm:TAZZZZ9999")==2&&store.totalUnread()==2);
+    store.markRead("dm:TAZZZZ9999");
+    check("chat unread cleared",store.totalUnread()==0);
+    SocialSync.Msg out1=new SocialSync.Msg("TAAB23CD45-300-dd","dm:TAZZZZ9999","TAAB23CD45","Rahim","queued msg",300,true);
+    out1.pending=true;store.add(out1);
+    check("chat pending queue",store.pending().size()==1&&store.pending().get(0).id.equals(out1.id));
+    String[] ack=SocialSync.decodeAck(SocialSync.encodeAck(out1.id,"TAZZZZ9999"));
+    check("chat ack roundtrip + delivered",ack!=null&&ack[0].equals(out1.id)
+      &&store.applyAck(ack[0])&&store.pending().isEmpty()
+      &&store.find("dm:TAZZZZ9999",out1.id).delivered);
+    SocialSync.ChatStore store2=SocialSync.ChatStore.parse(store.serialize());
+    check("chat history serialize roundtrip (local only)",
+      store2.thread("dm:TAZZZZ9999").size()==3
+      &&store2.find("dm:TAZZZZ9999",out1.id).delivered
+      &&store2.last("dm:TAZZZZ9999").text.equals("queued msg"));
+    check("chat corrupt history lines skipped",
+      SocialSync.ChatStore.parse("garbage\n"+store.serialize()).thread("dm:TAZZZZ9999").size()==3);
+    store.removeThread("dm:TAZZZZ9999");
+    check("remove friend stops chat thread",store.thread("dm:TAZZZZ9999").isEmpty());
+    check("mqtt subscribe packet multi-topic",
+      NetPeer.mqttSubscribePacket(7,new String[]{"a/b","c/d"})[0]==(byte)0x82);
+    // ---- v2.2: profile QR encoder (structure; independent decode verified in report) ----
+    check("qr version sizing",QrCode.versionFor("HELLO")==1
+      &&QrCode.versionFor(pcode2)>=5&&QrCode.versionFor(new String(new char[300]).replace('\0','x'))==-1);
+    boolean[][] qr=QrCode.encode(pcode2);
+    int qv=QrCode.versionFor(pcode2);
+    check("qr matrix size",qr!=null&&qr.length==qv*4+17&&qr[0].length==qr.length);
+    check("qr finder patterns",qr[0][0]&&qr[0][6]&&qr[6][0]&&qr[3][3]
+      &&qr[0][qr.length-1]&&qr[qr.length-1][0]&&!qr[1][1]&&qr[2][2]);
+    check("qr timing + dark module",qr[6][8]&&!qr[6][9]&&qr[qr.length-8][8]);
+    boolean[][] qr2=QrCode.encode(pcode2);
+    boolean same=true;for(int y=0;y<qr.length;y++)for(int x=0;x<qr.length;x++)if(qr[y][x]!=qr2[y][x])same=false;
+    check("qr deterministic",same);
+    check("qr too long rejected",QrCode.encode(new String(new char[300]).replace('\0','x'))==null);
+    check("menu has chat, profile has qr",
+      UiLayout.menu().stream().anyMatch(b->b.action.equals("chat_list"))
+      &&UiLayout.profile().stream().anyMatch(b->b.action.equals("profile_qr"))
+      &&UiLayout.profileQr().stream().anyMatch(b->b.action.equals("qr_share"))
+      &&UiLayout.chatThread().stream().anyMatch(b->b.action.equals("chat_remove")));
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

@@ -4,13 +4,21 @@ import android.graphics.*;import android.hardware.*;import android.hardware.came
 import android.media.*;import android.os.*;import android.view.*;import android.widget.*;
 import java.util.*;import java.io.*;import java.net.*;
 public class MainActivity extends Activity implements SensorEventListener {
-  enum Screen{SPLASH,NAME_SETUP,MENU,PROFILE,FRIENDS,UPDATE,PUBLIC,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT,HUD_EDITOR}
+  enum Screen{SPLASH,NAME_SETUP,MENU,PROFILE,PROFILE_QR,FRIENDS,CHAT_LIST,CHAT_THREAD,UPDATE,PUBLIC,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT,HUD_EDITOR}
   Screen screen=Screen.SPLASH; long splashAt=System.currentTimeMillis(); boolean paused=false;
   GameView view; TextureView tex; SharedPreferences prefs;
   Bitmap logoBmp; boolean logoTried=false;
   // settings
   String playerName="Player";String playerId="";boolean nameSet=false;int avatarIcon=0,avatarColor=0;
   List<ProfileSocial.Profile> friends=new ArrayList<ProfileSocial.Profile>();
+  // v2.2 social: profile auto-sync + chat + QR (ephemeral relay, no database)
+  String syncSecret="";long profileUpdatedAt=0;
+  NetPeer socialNet;String socialStatus="Social relay starting...";
+  long lastProfilePublish=0,lastChatRetry=0;
+  SocialSync.ChatStore chatStore=new SocialSync.ChatStore();
+  String chatThreadKey="",chatPeerId="",chatPeerName="",matchThreadKey="",matchRoomCode="";
+  List<String> chatListKeys=new ArrayList<String>();
+  LinearLayout chatBar;EditText chatInput;
   // update check
   String updateStatus="Tap CHECK FOR UPDATE to see if a newer version is on GitHub.";UpdateLogic.Release pendingRelease=null;
   boolean updateBusy=false;int updateProgress=-1;String updatePhase="";
@@ -86,6 +94,11 @@ public class MainActivity extends Activity implements SensorEventListener {
       // v2.1: nobody is forced to play under Shahriar's name — prompt for own name.
       if(!nameSet)playerName=ProfileSocial.generatedName(new Random());}
     avatarIcon=prefs.getInt("avatarIcon",0);avatarColor=prefs.getInt("avatarColor",0);
+    syncSecret=prefs.getString("syncSecret","");
+    if(!ProfileSocial.validSyncSecret(syncSecret)){syncSecret=ProfileSocial.newSyncSecret(new Random());
+      prefs.edit().putString("syncSecret",syncSecret).apply();}
+    profileUpdatedAt=prefs.getLong("profileUpdatedAt",0);
+    chatStore=SocialSync.ChatStore.parse(prefs.getString("chatStore",""));
     friends=ProfileSocial.parseFriends(prefs.getString("friends",""));sensitivity=prefs.getFloat("sens",1f);
     fireRight=prefs.getBoolean("fireRight",true);soundOn=prefs.getBoolean("sound",true);
     vibrateOn=prefs.getBoolean("vib",true);shakeOn=prefs.getBoolean("shake",true);
@@ -104,7 +117,27 @@ public class MainActivity extends Activity implements SensorEventListener {
     FrameLayout root=new FrameLayout(this);
     tex=new TextureView(this);root.addView(tex,new FrameLayout.LayoutParams(-1,-1));
     view=new GameView(this);root.addView(view,new FrameLayout.LayoutParams(-1,-1));
+    // v2.2 free-text chat input bar (real keyboard), shown in chat thread + in-game chat
+    chatBar=new LinearLayout(this);chatBar.setOrientation(LinearLayout.HORIZONTAL);
+    chatBar.setBackgroundColor(0xE6081A33);chatBar.setPadding(16,10,16,10);
+    chatInput=new EditText(this);chatInput.setHint("Type a message...");
+    chatInput.setTextColor(0xFFFFFFFF);chatInput.setHintTextColor(0xFF90A4AE);
+    chatInput.setSingleLine(true);chatInput.setMaxLines(1);
+    chatInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f);
+    chatBar.addView(chatInput,lp);
+    Button sendBtn=new Button(this);sendBtn.setText("SEND");
+    sendBtn.setOnClickListener(new View.OnClickListener(){
+      public void onClick(View v){sendChatFromInput();}});
+    chatBar.addView(sendBtn,new LinearLayout.LayoutParams(-2,-2));
+    chatInput.setOnEditorActionListener(new TextView.OnEditorActionListener(){
+      public boolean onEditorAction(TextView v,int actionId,KeyEvent e){
+        sendChatFromInput();return true;}});
+    FrameLayout.LayoutParams barLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+    chatBar.setVisibility(View.GONE);
+    root.addView(chatBar,barLp);
     setContentView(root);
+    startSocial();
     vib=(Vibrator)getSystemService(VIBRATOR_SERVICE);
     sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
     tex.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
@@ -144,6 +177,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     .putString("hudLayout",hudLayout==null?"":hudLayout.serialize())
     .putString("playerId",playerId).putBoolean("nameSet",nameSet).putInt("avatarIcon",avatarIcon).putInt("avatarColor",avatarColor)
     .putString("friends",ProfileSocial.serializeFriends(friends))
+    .putString("syncSecret",syncSecret).putLong("profileUpdatedAt",profileUpdatedAt)
+    .putString("chatStore",chatStore.serialize())
     .putInt("dmTimeIdx",dmTimeIdx).putInt("nightMode",nightMode).putBoolean("nightRed",nightRedHud).putBoolean("torch",torchOn).apply();}
   void registerGyro(){aim.setGyro(gyroOn);
     if(sensors==null)return;
@@ -151,7 +186,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     if(gyroOn){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
       if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);
       else{gyroOn=false;aim.setGyro(false);toast("No gyroscope on this phone — gyro aim OFF.");}}}
-  protected void onResume(){super.onResume();maybeStartCamera();registerGyro();MusicFx.update(musicVolIdx);}
+  protected void onResume(){super.onResume();maybeStartCamera();registerGyro();MusicFx.update(musicVolIdx);
+    publishProfileUpdate();retryPendingChat();}
+  protected void onDestroy(){if(socialNet!=null)socialNet.socialStop();super.onDestroy();}
   protected void onPause(){super.onPause();stopCamera();
     if(sensors!=null)sensors.unregisterListener(this);
     aim.gyroX=0;aim.gyroY=0;MusicFx.pause();
@@ -162,6 +199,8 @@ public class MainActivity extends Activity implements SensorEventListener {
   public void onAccuracyChanged(Sensor s,int a){}
   public void onBackPressed(){if(pickerKey!=null){pickerKey=null;return;}
     if(wheelOpen||chatOpen){wheelOpen=false;chatOpen=false;return;}
+    if(screen==Screen.CHAT_THREAD){screen=Screen.CHAT_LIST;return;}
+    if(screen==Screen.PROFILE_QR){screen=Screen.PROFILE;return;}
     if(screen==Screen.NAME_SETUP){nameSet=true;savePrefs();screen=Screen.MENU;return;}
     if(screen==Screen.SPLASH){screen=nameSet?Screen.MENU:Screen.NAME_SETUP;return;}
     if(screen==Screen.HUD_EDITOR){onAction("hud_done");return;}
@@ -321,7 +360,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     matchGeneration++;stopEffects("match-start");
     multi=isMulti;inMatch=true;paused=false;screen=Screen.GAME;wheelOpen=false;chatOpen=false;
     winsP=0;winsO=0;tagsP=0;tagsO=0;deathsP=0;matchShots=0;matchHits=0;matchKillsByWeapon.clear();round=1;rematchMine=false;rematchPeer=false;streak=0;bestStreak=0;statsSaved=false;
-    curWeapon=primaryIdx;resetAmmo();startRound();
+    curWeapon=primaryIdx;resetAmmo();
+    if(multi){matchRoomCode=roomCode;matchThreadKey=SocialSync.threadKeyMatch(roomCode);
+      refreshSocialTopics();
+      if(net!=null&&net.isConnected())
+        net.send("PROFILEUP|"+SocialSync.encodeProfileUpdate(myProfile()));}
+    startRound();
     addFeed(matchType.equals("dm")?("DEATHMATCH — "+GameLogic.dmLabel(dmTimeIdx)+", most tags wins"):"DUEL — best of 3, both reset on every tag");
   }
   void startRound(){
@@ -588,6 +632,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     if(activeGameplay())updateGame(dt,now);
     updateNightEffective("",false);
     publicTick(now);
+    if(now-lastProfilePublish>45000)publishProfileUpdate();
+    if(now-lastChatRetry>15000){lastChatRetry=now;retryPendingChat();}
+    boolean wantBar=screen==Screen.CHAT_THREAD||(screen==Screen.GAME&&chatOpen&&!paused);
+    if(chatBar!=null&&(chatBar.getVisibility()==View.VISIBLE)!=wantBar)
+      chatBar.setVisibility(wantBar?View.VISIBLE:View.GONE);
     if(multi&&connectKind.equals("online")&&inMatch&&now-lastNetCheck>4000){lastNetCheck=now;
       boolean online=hasInternet();
       if(!online&&wasOnline)addFeed("Internet lost! Relay will reconnect automatically. Direct link may keep working.");
@@ -703,6 +752,23 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(p[0].equals("REFILL")){GameLogic.refillAllAmmo(magAmmo,reserveAmmo);grenades=Math.max(grenades,2);
       addText(.5f,.60f,"AMMO REFILLED — BOTH PLAYERS",0xFF69F0AE);}
     else if(p[0].equals("CHAT")&&p.length>=2)addFeed((net!=null?net.peerName:"Opponent")+": "+p[1]);
+    else if(p[0].equals("CHAT2")&&p.length>=2){
+      SocialSync.Msg cm=SocialSync.decodeChat(m.substring(6));
+      if(cm!=null)receiveChat(cm);}
+    else if(p[0].equals("CHATACK")&&p.length>=2){
+      if(chatStore.applyAck(p[1]))savePrefs();}
+    else if(p[0].equals("PROFILEUP")&&p.length>=2){
+      String payload=m.substring(10);
+      if(SocialSync.applyProfileUpdate(friends,payload,playerId)==1){
+        savePrefs();ProfileSocial.Profile f=friends.get(0);
+        if(net!=null)net.peerName=f.name;
+        if(!targets.isEmpty()&&!targets.get(0).bot)targets.get(0).name=f.name;
+        addFeed("Friend profile auto-updated: "+f.name);}
+      else{ // not a friend (public): still show their current name
+        SocialSync.Msg dummy=null;
+        ProfileSocial.Profile up=SocialSync.decodeProfileUpdate(payload,null);
+        if(up!=null&&net!=null){net.peerName=up.name;
+          if(!targets.isEmpty()&&!targets.get(0).bot)targets.get(0).name=up.name;}}}
     else if(p[0].equals("NETPING")&&net!=null)net.send("NETPONG|"+(p.length>1?p[1]:"0"));
     else if(p[0].equals("NETPONG")&&p.length>1)netPingMs=(int)(System.currentTimeMillis()-Long.parseLong(p[1]));
     else if(p[0].equals("FLASH")){flashScreenUntil=System.currentTimeMillis()+1600;addFeed("Flashed by opponent!");}
@@ -832,13 +898,163 @@ public class MainActivity extends Activity implements SensorEventListener {
       .setPositiveButton("OK",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){ok.accept(et.getText().toString());}})
       .setNegativeButton("Cancel",null).show();}
 
+
+  // ---------- v2.2 social sync + chat (ephemeral relay, no database) ----------
+  String[] socialTopics(){
+    List<String> topics=new ArrayList<String>();
+    for(ProfileSocial.Profile f:friends){
+      topics.add(SocialSync.profileTopic(f.id));
+      topics.add(SocialSync.dmTopic(playerId,f.id));}
+    if(matchRoomCode.length()>0)topics.add(SocialSync.roomChatTopic(matchRoomCode));
+    return topics.toArray(new String[0]);}
+  void startSocial(){
+    if(socialNet==null)socialNet=new NetPeer(new NetPeer.Listener(){
+      public void onMessage(String m){}
+      public void onStatus(final String st){ui.post(new Runnable(){public void run(){
+        socialStatus=st;}});}
+      public void onConnected(String n){}
+      public void onError(String st){}});
+    socialNet.socialSetTopics(socialTopics(),new NetPeer.TopicCb(){
+      public void onTopicMessage(final String topic,final String payload){
+        ui.post(new Runnable(){public void run(){handleSocial(topic,payload);}});}});
+    publishProfileUpdate();retryPendingChat();}
+  void refreshSocialTopics(){startSocial();}
+  void profileChanged(){
+    profileUpdatedAt=System.currentTimeMillis();savePrefs();publishProfileUpdate();}
+  void publishProfileUpdate(){
+    lastProfilePublish=System.currentTimeMillis();
+    if(socialNet==null||!nameSet)return;
+    socialNet.socialPublish(SocialSync.profileTopic(playerId),
+      SocialSync.encodeProfileUpdate(myProfile()));}
+  void handleSocial(String topic,String payload){
+    if(payload.startsWith("TAPROFUP1|")){
+      String before=friends.isEmpty()?"":friends.get(0).name;
+      if(SocialSync.applyProfileUpdate(friends,payload,playerId)==1){
+        savePrefs();
+        ProfileSocial.Profile f=friends.get(0);
+        toast("Friend profile auto-updated: "+f.name);
+        if(chatPeerId.equals(f.id))chatPeerName=f.name;}
+      return;}
+    if(payload.startsWith("TACHATACK1|")){
+      String[] ack=SocialSync.decodeAck(payload);
+      if(ack!=null&&chatStore.applyAck(ack[0]))savePrefs();
+      return;}
+    if(payload.startsWith("TACHAT1|")){
+      SocialSync.Msg m=SocialSync.decodeChat(payload);
+      if(m!=null)receiveChat(m);
+      return;}}
+  void receiveChat(SocialSync.Msg m){
+    if(m.senderId.equals(playerId))return;
+    if(m.thread.startsWith("dm:")){
+      // DM thread key is from sender view: dm:<other>. Normalise to dm:<senderId> for me.
+      if(ProfileSocial.findById(friends,m.senderId)==null)return; // non-friend DM ignored
+      m.thread=SocialSync.threadKeyDm(m.senderId);}
+    m.mine=false;
+    boolean viewing=(screen==Screen.CHAT_THREAD&&chatThreadKey.equals(m.thread))
+      ||(screen==Screen.GAME&&chatOpen&&matchThreadKey.equals(m.thread));
+    m.read=viewing;
+    if(chatStore.add(m)){
+      savePrefs();SoundFx.play(soundOn,"pickup");
+      if(!viewing)toast("Chat from "+m.senderName+": "+m.text);
+      else addFeed(m.senderName+": "+m.text);
+      // ack so sender sees delivered (DM + match room topics)
+      String ackTopic=m.thread.startsWith("dm:")
+        ?SocialSync.dmTopic(playerId,m.senderId)
+        :SocialSync.roomChatTopic(m.thread.substring(6));
+      if(socialNet!=null)socialNet.socialPublish(ackTopic,SocialSync.encodeAck(m.id,playerId));
+      if(multi&&net!=null&&m.thread.equals(matchThreadKey))
+        net.send("CHATACK|"+m.id);}}
+  boolean deliverChat(SocialSync.Msg m){
+    boolean sent=false;
+    if(m.thread.startsWith("dm:")){
+      String friendId=m.thread.substring(3);
+      if(socialNet!=null)sent=socialNet.socialPublish(
+        SocialSync.dmTopic(playerId,friendId),SocialSync.encodeChat(m));}
+    else if(m.thread.startsWith("match:")){
+      String code=m.thread.substring(6);
+      if(multi&&net!=null&&net.isConnected()){net.send("CHAT2|"+SocialSync.encodeChat(m));sent=true;}
+      if(socialNet!=null&&socialNet.socialPublish(
+          SocialSync.roomChatTopic(code),SocialSync.encodeChat(m)))sent=true;}
+    m.pending=!sent;
+    return sent;}
+  void sendChatMessage(String thread,String rawText){
+    String text=SocialSync.sanitizeText(rawText);
+    if(text.length()==0){toast("Type a message first.");return;}
+    if(thread.startsWith("dm:")&&ProfileSocial.findById(friends,thread.substring(3))==null){
+      toast("That friend was removed — chat stopped.");return;}
+    SocialSync.Msg m=new SocialSync.Msg(
+      SocialSync.newMsgId(playerId,System.currentTimeMillis(),rnd),thread,
+      playerId,playerName,text,System.currentTimeMillis(),true);
+    m.read=true;
+    chatStore.add(m);
+    boolean sent=deliverChat(m);
+    savePrefs();
+    if(!sent)toast(hasInternet()?"Chat queued — sending when relay connects..."
+      :"No internet — message queued, sends when you are back online.");
+    if(screen==Screen.GAME)addFeed(playerName+": "+text);}
+  void retryPendingChat(){
+    if(socialNet==null||!socialNet.isSocialConnected())return;
+    boolean changed=false;
+    for(SocialSync.Msg m:chatStore.pending()){
+      if(deliverChat(m))changed=true;}
+    if(changed)savePrefs();}
+  void sendChatFromInput(){
+    if(chatInput==null)return;
+    String text=chatInput.getText().toString();
+    if(SocialSync.sanitizeText(text).length()==0)return;
+    chatInput.setText("");
+    if(screen==Screen.CHAT_THREAD)sendChatMessage(chatThreadKey,text);
+    else if(screen==Screen.GAME&&chatOpen){
+      if(multi)sendChatMessage(matchThreadKey,text);
+      else{addFeed(playerName+": "+SocialSync.sanitizeText(text));
+        ui.postDelayed(new Runnable(){public void run(){
+          if(inMatch)addFeed((targets.isEmpty()?"Bot":targets.get(0).name)+": Let's go!");}},900);}}}
+  void openChatThread(String key){
+    chatThreadKey=key;
+    if(key.startsWith("dm:")){
+      chatPeerId=key.substring(3);
+      ProfileSocial.Profile f=ProfileSocial.findById(friends,chatPeerId);
+      chatPeerName=f!=null?f.name:"Friend";}
+    else{chatPeerId="";chatPeerName="Match chat";}
+    chatStore.markRead(key);savePrefs();
+    screen=Screen.CHAT_THREAD;}
+  void shareQrImage(){
+    try{
+      ProfileSocial.Profile me=myProfile();
+      boolean[][] qr=QrCode.encode(ProfileSocial.profileCode(me));
+      if(qr==null){shareProfile();return;}
+      int scale=18,quiet=4,dim=(qr.length+quiet*2)*scale;
+      Bitmap img=Bitmap.createBitmap(dim,dim+170,Bitmap.Config.ARGB_8888);
+      Canvas c=new Canvas(img);Paint pp=new Paint(Paint.ANTI_ALIAS_FLAG);
+      pp.setColor(0xFF02102E);c.drawRect(0,0,dim,dim+170,pp);
+      pp.setColor(0xFFFFFFFF);c.drawRect(0,0,dim,dim,pp);
+      pp.setColor(0xFF000000);
+      for(int y=0;y<qr.length;y++)for(int x=0;x<qr.length;x++)
+        if(qr[y][x])c.drawRect((x+quiet)*scale,(y+quiet)*scale,(x+quiet+1)*scale,(y+quiet+1)*scale,pp);
+      pp.setColor(0xFFFFFFFF);pp.setTextAlign(Paint.Align.CENTER);
+      pp.setTypeface(Typeface.create(Typeface.DEFAULT,Typeface.BOLD));pp.setTextSize(54);
+      c.drawText(me.name+"  •  TagArena AR",dim/2,dim+75,pp);
+      pp.setTextSize(38);pp.setColor(0xFF00E5FF);
+      c.drawText("Scan or paste my profile code to add me",dim/2,dim+135,pp);
+      File f=new File(getCacheDir(),"tagarena-qr.png");
+      FileOutputStream out=new FileOutputStream(f);
+      img.compress(Bitmap.CompressFormat.PNG,100,out);out.close();
+      android.net.Uri uri=android.net.Uri.parse("content://com.shahriar.tagarena.update/"+f.getName());
+      Intent i=new Intent(Intent.ACTION_SEND);i.setType("image/png");
+      i.putExtra(Intent.EXTRA_STREAM,uri);
+      i.putExtra(Intent.EXTRA_TEXT,ProfileSocial.shareText(me));
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(Intent.createChooser(i,"Share my TagArena AR QR code"));
+    }catch(Exception e){toast("QR share failed: "+e.getMessage()+" — code share still works.");shareProfile();}}
+
   // ---------- v2.1 profile / friends ----------
   ProfileSocial.Profile myProfile(){
     int matches=prefs.getInt("stat_matches",0),wins=prefs.getInt("stat_wins",0),
         kills=prefs.getInt("stat_tags",0),best=prefs.getInt("stat_best_streak",0);
     int xp=ProfileSocial.xpFor(matches,wins,kills,best);
-    return new ProfileSocial.Profile(playerId,playerName,avatarIcon,avatarColor,
-      ProfileSocial.levelForXp(xp),wins,kills,matches,prefs.getString("stat_fav_weapon",""));}
+    ProfileSocial.Profile me=new ProfileSocial.Profile(playerId,playerName,avatarIcon,avatarColor,
+      ProfileSocial.levelForXp(xp),wins,kills,matches,prefs.getString("stat_fav_weapon",""));
+    me.syncSecret=syncSecret;me.updatedAt=profileUpdatedAt;return me;}
   int myXp(){return ProfileSocial.xpFor(prefs.getInt("stat_matches",0),prefs.getInt("stat_wins",0),
     prefs.getInt("stat_tags",0),prefs.getInt("stat_best_streak",0));}
   void copyText(String label,String s){
@@ -879,7 +1095,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     if(p==null){toast("That code is not valid. Paste the full TA-PROFILE-... or TA-FRIEND-... code.");return;}
     int r=ProfileSocial.addFriend(friends,p,playerId);
     if(r==-1){toast("That is your own profile code — share it with a friend instead.");return;}
-    savePrefs();screen=Screen.FRIENDS;
+    savePrefs();screen=Screen.FRIENDS;refreshSocialTopics();publishProfileUpdate();
     toast(r==1?("Friend added: "+p.name+" (Level "+p.level+")"):("Friend updated: "+p.name));}
   void inviteFriend(ProfileSocial.Profile f){
     connectKind="online";publicMode=false;screen=Screen.HOST_WAIT;
@@ -958,8 +1174,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("dm_time")){dmTimeIdx=idx;toast("Match time: "+GameLogic.dmLabel(dmTimeIdx));}
     else if(a.equals("perk_cycle")){perk=PERKS[idx];toast("Perk: "+PERK_NAMES[idx]);}
     else if(a.equals("color_cycle"))accentIdx=idx;
-    else if(a.equals("profile_avatar_icon"))avatarIcon=idx;
-    else if(a.equals("profile_avatar_color"))avatarColor=idx;
+    else if(a.equals("profile_avatar_icon")){avatarIcon=idx;profileChanged();}
+    else if(a.equals("profile_avatar_color")){avatarColor=idx;profileChanged();}
     pickerSelected=idx;savePrefs();pickerKey=null;}
   // ---------- v2.1 in-game update check (GitHub Releases) ----------
   void checkForUpdate(){
@@ -1056,11 +1272,26 @@ public class MainActivity extends Activity implements SensorEventListener {
       new java.util.function.Consumer<String>(){public void accept(String v){
         String n=ProfileSocial.sanitizeName(v);
         if(n.length()==0){toast("Name cannot be empty — or tap USE A GENERATED NAME.");return;}
-        playerName=n;nameSet=true;savePrefs();screen=Screen.MENU;
+        playerName=n;nameSet=true;savePrefs();profileChanged();screen=Screen.MENU;
         toast("Welcome, "+playerName+"! Change it anytime in PROFILE.");}});
-    else if(a.equals("name_skip")){playerName=ProfileSocial.generatedName(rnd);nameSet=true;savePrefs();
+    else if(a.equals("name_skip")){playerName=ProfileSocial.generatedName(rnd);nameSet=true;savePrefs();profileChanged();
       screen=Screen.MENU;toast("Your name: "+playerName+" — change it anytime in PROFILE.");}
     else if(a.equals("profile"))screen=Screen.PROFILE;
+    else if(a.equals("profile_qr"))screen=Screen.PROFILE_QR;
+    else if(a.equals("back_profile"))screen=Screen.PROFILE;
+    else if(a.equals("qr_share"))shareQrImage();
+    else if(a.equals("chat_list"))screen=Screen.CHAT_LIST;
+    else if(a.equals("chat_back"))screen=Screen.CHAT_LIST;
+    else if(a.startsWith("chat_open_")){try{int i=Integer.parseInt(a.substring(10));
+      if(i>=0&&i<chatListKeys.size())openChatThread(chatListKeys.get(i));}catch(Exception e){}}
+    else if(a.startsWith("friend_chat_")){try{int i=Integer.parseInt(a.substring(12));
+      if(i>=0&&i<friends.size())openChatThread(SocialSync.threadKeyDm(friends.get(i).id));}catch(Exception e){}}
+    else if(a.equals("chat_invite")){ProfileSocial.Profile f=ProfileSocial.findById(friends,chatPeerId);
+      if(f!=null)inviteFriend(f);else toast("Invite works for friends — add them first.");}
+    else if(a.equals("chat_remove")){ProfileSocial.Profile f=ProfileSocial.findById(friends,chatPeerId);
+      if(f!=null){friends.remove(f);chatStore.removeThread(SocialSync.threadKeyDm(f.id));
+        savePrefs();refreshSocialTopics();toast("Removed friend: "+f.name+" — chat stopped.");}
+      screen=Screen.CHAT_LIST;}
     else if(a.equals("friends"))screen=Screen.FRIENDS;
     else if(a.equals("update_check")){screen=Screen.UPDATE;checkForUpdate();}
     else if(a.equals("update_now"))checkForUpdate();
@@ -1069,7 +1300,8 @@ public class MainActivity extends Activity implements SensorEventListener {
       new java.util.function.Consumer<String>(){public void accept(String v){
         String n=ProfileSocial.sanitizeName(v);
         if(n.length()==0){toast("Name cannot be empty.");return;}
-        playerName=n;nameSet=true;savePrefs();toast("Name saved: "+playerName);}});
+        playerName=n;nameSet=true;savePrefs();profileChanged();
+        toast("Name saved: "+playerName+" — friends who added you auto-update when both online.");}});
     else if(a.equals("profile_share"))shareProfile();
     else if(a.equals("profile_copy"))copyText("TagArena AR profile code",ProfileSocial.profileCode(myProfile()));
     else if(a.equals("profile_import")||a.equals("friend_add"))inputDialog("Add friend",
@@ -1079,8 +1311,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.startsWith("friend_invite_")){try{int i=Integer.parseInt(a.substring(14));
       if(i>=0&&i<friends.size())inviteFriend(friends.get(i));}catch(Exception e){}}
     else if(a.startsWith("friend_remove_")){try{int i=Integer.parseInt(a.substring(14));
-      if(i>=0&&i<friends.size()){toast("Removed friend: "+friends.get(i).name);
-        friends.remove(i);savePrefs();}}catch(Exception e){}}
+      if(i>=0&&i<friends.size()){toast("Removed friend: "+friends.get(i).name+" — chat stopped.");
+        chatStore.removeThread(SocialSync.threadKeyDm(friends.get(i).id));
+        friends.remove(i);savePrefs();refreshSocialTopics();}}catch(Exception e){}}
     else if(a.equals("practice"))screen=Screen.PRACTICE_SETUP;
     else if(a.equals("auto_public"))startAutoPublic();
     else if(a.equals("public_refresh")){publicMode=true;connectKind="online";screen=Screen.PUBLIC;
@@ -1217,9 +1450,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("chat"))chatOpen=!chatOpen;
     else if(a.startsWith("quickchat_")){String[] msgs={"GG!","Nice shot!","Come on!","Need ammo!","Watch out!","Rematch?"};
       int i=Integer.parseInt(a.substring(10));String msg=msgs[Math.min(i,msgs.length-1)];
-      addFeed(playerName+": "+msg);chatOpen=false;
-      if(multi&&net!=null)net.send("CHAT|"+msg);
-      else ui.postDelayed(new Runnable(){public void run(){if(inMatch)addFeed((targets.isEmpty()?"Bot":targets.get(0).name)+": Let's go!");}},900);}
+      chatOpen=false;
+      if(multi)sendChatMessage(matchThreadKey,msg);
+      else{addFeed(playerName+": "+msg);
+        ui.postDelayed(new Runnable(){public void run(){if(inMatch)addFeed((targets.isEmpty()?"Bot":targets.get(0).name)+": Let's go!");}},900);}}
     else if(a.equals("pause")){paused=true;stopEffects("pause");}
   }
 
@@ -1254,7 +1488,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         else if(screen==Screen.NAME_SETUP)drawNameSetup(cv);
         else if(screen==Screen.MENU)drawMenu(cv);
         else if(screen==Screen.PROFILE)drawProfile(cv);
+        else if(screen==Screen.PROFILE_QR)drawProfileQr(cv);
         else if(screen==Screen.FRIENDS)drawFriends(cv);
+        else if(screen==Screen.CHAT_LIST)drawChatList(cv);
+        else if(screen==Screen.CHAT_THREAD)drawChatThread(cv);
         else if(screen==Screen.UPDATE)drawUpdate(cv);
         else if(screen==Screen.PUBLIC)drawPublic(cv);
         else if(screen==Screen.HUD_EDITOR)drawHudEditor(cv);
@@ -1381,8 +1618,8 @@ public class MainActivity extends Activity implements SensorEventListener {
       text(cv,"Accuracy "+acc+(me.favWeapon.length()>0?"   •   Favourite: "+me.favWeapon:""),card.centerX(),H*0.725f,2.9f,0xFFB0BEC5,Paint.Align.CENTER,false);
       text(cv,"ID "+me.id+"  •  "+friends.size()+" friend(s)",card.centerX(),H*0.765f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
       btns(cv,UiLayout.profile(),null);
-      text(cv,"No account, no database — your profile lives on this phone and in the code you share.",
-        W*0.69f,H*0.82f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
+      text(cv,"Name/avatar changes auto-update for friends who added you (when both online).",
+        W*0.69f,H*0.80f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
     void drawFriends(Canvas cv){
       header(cv,"FRIENDS","Add by code, invite straight into a match — list stays on your phone");
       RectF card=new RectF(W*0.045f,H*0.175f,W*0.52f,H*0.80f);
@@ -1400,16 +1637,127 @@ public class MainActivity extends Activity implements SensorEventListener {
           drawAvatar(cv,row.left+U*6,row.centerY(),U*4.2f,f.avatarIcon,f.avatarColor,f.initials());
           text(cv,f.name,row.left+U*12,row.centerY()-U*0.6f,3.6f,0xFFFFFFFF,Paint.Align.LEFT,true);
           text(cv,"Level "+f.level+" • Wins "+f.wins+" • Tags "+f.kills,row.left+U*12,row.centerY()+U*3.4f,2.6f,0xFF9FB6C9,Paint.Align.LEFT,false);
-          btn(cv,"friend_invite_"+i,"INVITE",new RectF(row.right-U*27,row.top+U*1.6f,row.right-U*14.5f,row.bottom-U*1.6f),0xFF69F0AE,false);
+          int fu=chatStore.unread(SocialSync.threadKeyDm(f.id));
+          btn(cv,"friend_chat_"+i,"CHAT"+(fu>0?" ("+fu+")":""),new RectF(row.right-U*39,row.top+U*1.6f,row.right-U*27.5f,row.bottom-U*1.6f),0xFF00E5FF,fu>0);
+          btn(cv,"friend_invite_"+i,"INVITE",new RectF(row.right-U*26.5f,row.top+U*1.6f,row.right-U*14.5f,row.bottom-U*1.6f),0xFF69F0AE,false);
           btn(cv,"friend_remove_"+i,"REMOVE",new RectF(row.right-U*13.5f,row.top+U*1.6f,row.right-U*1.2f,row.bottom-U*1.6f),0xFFFF5252,false);
           y+=U*11.6f;}
         if(friends.size()>5)text(cv,"+ "+(friends.size()-5)+" more friend(s) saved",card.centerX(),y+U*2,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);
       }
       btns(cv,UiLayout.friends(),null);
-      text(cv,"INVITE creates an online room and shares the code with your friend.",
-        W*0.76f,H*0.42f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
-      text(cv,"My code:",W*0.76f,H*0.50f,2.7f,0xFF9FB6C9,Paint.Align.CENTER,false);
-      wrapText(cv,ProfileSocial.friendCode(myProfile()),W*0.76f,H*0.55f,2.5f,0xFF00E5FF,30);}
+      wrapText(cv,"Names auto-update when both of you are online. Chat works in-game and here — no database, history only on your phones.",
+        W*0.76f,H*0.545f,2.7f,0xFFFFCC80,38);
+      text(cv,(socialNet!=null&&socialNet.isSocialConnected()
+          ?"● Social relay connected":"○ Social relay connecting... (chat queues safely)"),
+        W*0.76f,H*0.68f,2.7f,0xFF69F0AE,Paint.Align.CENTER,false);}
+
+    void drawQrMatrix(Canvas cv,boolean[][] qr,float cx,float cy,float sizePx){
+      if(qr==null){text(cv,"QR unavailable — use COPY PROFILE CODE",cx,cy,3f,0xFFFFCC80,Paint.Align.CENTER,true);return;}
+      int quiet=4;float cell=sizePx/(qr.length+quiet*2);
+      float x0=cx-sizePx/2,y0=cy-sizePx/2;
+      p.setColor(0xFFFFFFFF);
+      cv.drawRoundRect(new RectF(x0-U,y0-U,x0+sizePx+U,y0+sizePx+U),U*2,U*2,p);
+      p.setColor(0xFF000000);
+      for(int y=0;y<qr.length;y++)for(int x=0;x<qr.length;x++)
+        if(qr[y][x])cv.drawRect(x0+(x+quiet)*cell,y0+(y+quiet)*cell,
+          x0+(x+quiet+1)*cell+0.5f,y0+(y+quiet+1)*cell+0.5f,p);}
+    void drawProfileQr(Canvas cv){
+      header(cv,"MY PROFILE QR","Friends scan this with any QR app, or paste the code in ADD FRIEND");
+      ProfileSocial.Profile me=myProfile();
+      RectF card=new RectF(W*0.045f,H*0.175f,W*0.55f,H*0.86f);
+      panel(cv,card,0xE6081A33,0xFF00B8D4);
+      drawAvatar(cv,W*0.13f,H*0.27f,U*5.5f,avatarIcon,avatarColor,me.initials());
+      text(cv,me.name,W*0.20f,H*0.265f,5f,0xFFFFFFFF,Paint.Align.LEFT,true);
+      text(cv,"Level "+me.level+"  •  ID "+me.id,W*0.20f,H*0.31f,2.9f,0xFF9FB6C9,Paint.Align.LEFT,false);
+      drawQrMatrix(cv,QrCode.encode(ProfileSocial.profileCode(me)),
+        card.centerX(),H*0.575f,Math.min(W*0.34f,H*0.46f));
+      btns(cv,UiLayout.profileQr(),null);
+      wrapText(cv,"In-game QR scanning is on the roadmap — for now friends scan with any QR app and paste the code, or you SHARE QR IMAGE. Manual code always works.",
+        W*0.77f,H*0.76f,2.7f,0xFF90A4AE,36);}
+    void drawChatList(Canvas cv){
+      header(cv,"CHAT","Friend chats + match chat — history only on your phone, no database");
+      btns(cv,UiLayout.chatList(),null);
+      // build rows: friends first (even without messages), then match/other threads
+      chatListKeys.clear();
+      List<String> keys=new ArrayList<String>();
+      for(ProfileSocial.Profile f:friends)keys.add(SocialSync.threadKeyDm(f.id));
+      for(String k:chatStore.threadKeysByRecent())if(!keys.contains(k))keys.add(k);
+      RectF card=new RectF(W*0.045f,H*0.175f,W*0.955f,H*0.90f);
+      panel(cv,card,0xE6081A33,0xFF00B8D4);
+      if(keys.isEmpty()){
+        text(cv,"No chats yet",card.centerX(),H*0.38f,4.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+        wrapText(cv,"Add a friend from FRIENDS, then chat here or inside a match. Messages send when both phones are online; offline messages queue safely.",
+          card.centerX(),H*0.47f,3f,0xFFB0BEC5,58);
+        return;}
+      float y=H*0.195f;int shown=0;
+      for(String key:keys){
+        if(shown>=5)break;
+        chatListKeys.add(key);
+        String title;int icon=0,color=0;String initials="?";
+        if(key.startsWith("dm:")){
+          ProfileSocial.Profile f=ProfileSocial.findById(friends,key.substring(3));
+          title=f!=null?f.name:"Friend";icon=f!=null?f.avatarIcon:0;
+          color=f!=null?f.avatarColor:0;initials=f!=null?f.initials():"?";}
+        else title="Match chat ("+key.substring(6)+")";
+        SocialSync.Msg last=chatStore.last(key);
+        int unread=chatStore.unread(key);
+        RectF row=new RectF(card.left+U*2,y,card.right-U*2,y+U*11.5f);
+        panel(cv,row,unread>0?0xCC0E3A4D:0xCC0D2440,unread>0?0xFF00E5FF:0xFF1E5A78);
+        drawAvatar(cv,row.left+U*6.5f,row.centerY(),U*4.4f,icon,color,initials);
+        text(cv,title,row.left+U*13,row.centerY()-U*1.2f,3.8f,0xFFFFFFFF,Paint.Align.LEFT,true);
+        String preview=last==null?"Tap to start chatting":
+          (last.mine?"You: ":"")+last.text+(last.pending?"  (queued)":"");
+        if(preview.length()>52)preview=preview.substring(0,52)+"…";
+        text(cv,preview,row.left+U*13,row.centerY()+U*3.6f,2.7f,0xFF9FB6C9,Paint.Align.LEFT,false);
+        if(last!=null)text(cv,SocialSync.timeLabel(last.ts,System.currentTimeMillis()),
+          row.right-U*3,row.top+U*4.2f,2.6f,0xFF90A4AE,Paint.Align.RIGHT,false);
+        if(unread>0){p.setColor(0xFFFF5252);
+          cv.drawCircle(row.right-U*5,row.bottom-U*3.4f,U*3.2f,p);
+          text(cv,unread>9?"9+":String.valueOf(unread),row.right-U*5,row.bottom-U*2.2f,2.8f,
+            0xFFFFFFFF,Paint.Align.CENTER,true);}
+        buttons.add(new BtnPx("chat_open_"+shown,"",new RectF(row),0));
+        y+=U*12.6f;shown++;}
+      if(keys.size()>5)text(cv,"+ "+(keys.size()-5)+" more chat(s) saved on this phone",
+        card.centerX(),y+U*2,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawChatThread(Canvas cv){
+      header(cv,chatPeerName.toUpperCase(Locale.US),
+        chatThreadKey.startsWith("dm:")
+          ?"Direct chat • sends when both online • queued safely offline"
+          :"Match chat • continues here after the match");
+      for(UiLayout.Btn b:UiLayout.chatThread()){
+        if(!chatThreadKey.startsWith("dm:")&&!b.action.equals("chat_back"))continue;
+        btn(cv,b.action,b.label,mapRect(b),0xFF00B8D4,false);}
+      RectF card=new RectF(W*0.045f,H*0.175f,W*0.955f,H*0.80f);
+      panel(cv,card,0xE6081A33,0xFF00B8D4);
+      List<SocialSync.Msg> msgs=chatStore.thread(chatThreadKey);
+      if(msgs.isEmpty()){
+        text(cv,"No messages yet — type below and tap SEND",card.centerX(),H*0.42f,3.6f,
+          0xFFB0BEC5,Paint.Align.CENTER,false);return;}
+      int maxShow=7;int from=Math.max(0,msgs.size()-maxShow);
+      float y=H*0.205f;
+      for(int i=from;i<msgs.size();i++){
+        SocialSync.Msg m=msgs.get(i);
+        String body=m.text;
+        List<String> lines=new ArrayList<String>();
+        String rest=body;
+        while(rest.length()>44){int cut=rest.lastIndexOf(' ',44);if(cut<14)cut=44;
+          lines.add(rest.substring(0,cut));rest=rest.substring(cut).trim();}
+        lines.add(rest);
+        float bh=U*(4.6f+lines.size()*3.9f);
+        float bw=W*0.52f;
+        float bx=m.mine?card.right-U*3-bw:card.left+U*3;
+        RectF bubble=new RectF(bx,y,bx+bw,y+bh);
+        panel(cv,bubble,m.mine?0xCC0E4D5C:0xCC132A45,m.mine?0xFF00E5FF:0xFF2A5A78);
+        float ty=y+U*4.4f;
+        for(String line:lines){
+          text(cv,line,bx+U*2.4f,ty,3f,0xFFFFFFFF,Paint.Align.LEFT,false);ty+=U*3.9f;}
+        String meta=(m.mine?"You":m.senderName)+"  •  "
+          +SocialSync.timeLabel(m.ts,System.currentTimeMillis())
+          +(m.mine?(m.delivered?"  •  delivered":m.pending?"  •  queued":"  •  sent"):"");
+        text(cv,meta,m.mine?bubble.right-U*2.4f:bubble.left+U*2.4f,y+bh-U*1.1f,2.3f,
+          0xFF9FB6C9,m.mine?Paint.Align.RIGHT:Paint.Align.LEFT,false);
+        y+=bh+U*1.7f;
+        if(y>H*0.78f)break;}}
     void drawUpdate(Canvas cv){
       header(cv,"UPDATE","In-game update from GitHub — profile, friends and settings stay safe");
       drawLogo(cv,W/2,H*0.27f,U*7.5f,1f);
@@ -1536,6 +1884,10 @@ public class MainActivity extends Activity implements SensorEventListener {
       text(cv,"Wins "+me.wins+"  •  Tags "+me.kills+"  •  Matches "+me.matches,hero.centerX(),H*0.755f,2.6f,0xFF9FB6C9,Paint.Align.CENTER,false);
       // mode cards (right) with subtitles
       btns(cv,UiLayout.menu(),sel("auto_public"));
+      int unread=chatStore.totalUnread();
+      if(unread>0){float bx=mapX(0.425f),by=mapY(0.845f);
+        p.setColor(0xFFFF5252);cv.drawCircle(bx,by,U*3.4f,p);
+        text(cv,unread>9?"9+":String.valueOf(unread),bx,by+U*1.2f,3f,0xFFFFFFFF,Paint.Align.CENTER,true);}
       text(cv,"Anyone can join • internet needed",W*0.687f,H*0.235f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
       text(cv,"Hologram bots • works offline",W*0.687f,H*0.348f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
       text(cv,"18 weapons • low-life cover finder • night vision • no database",
@@ -2086,7 +2438,17 @@ public class MainActivity extends Activity implements SensorEventListener {
         text(cv,w.name,r.centerX(),r.centerY()-U*0.4f,2.9f,0xFFFFFFFF,Paint.Align.CENTER,true);
         text(cv,magAmmo[idx]+" / "+reserveAmmo[idx],r.centerX(),r.centerY()+U*3.2f,2.4f,0xFFB0BEC5,Paint.Align.CENTER,false);}}
     void drawChat(Canvas cv){String[] msgs={"GG!","Nice shot!","Come on!","Need ammo!","Watch out!","Rematch?"};
-      for(int i=0;i<msgs.length;i++){RectF r=new RectF(W*0.36f,H*(0.20f+i*0.085f),W*0.64f,H*(0.20f+i*0.085f)+U*7f);
+      p.setColor(0xB3000000);cv.drawRect(0,0,W,H,p);
+      text(cv,multi?"MATCH CHAT — type below or tap a quick message":"CHAT — type below or tap a quick message",
+        W/2,H*0.10f,3.8f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      List<SocialSync.Msg> recent=multi?chatStore.thread(matchThreadKey):new ArrayList<SocialSync.Msg>();
+      float ry=H*0.155f;
+      int from=Math.max(0,recent.size()-4);
+      for(int i=from;i<recent.size();i++){SocialSync.Msg m=recent.get(i);
+        String line=(m.mine?"You":m.senderName)+": "+m.text;
+        if(line.length()>58)line=line.substring(0,58)+"…";
+        text(cv,line,W/2,ry,2.9f,0xFFCFD8DC,Paint.Align.CENTER,false);ry+=U*4.4f;}
+      for(int i=0;i<msgs.length;i++){RectF r=new RectF(W*0.36f,H*(0.36f+i*0.082f),W*0.64f,H*(0.36f+i*0.082f)+U*7f);
         btn(cv,"quickchat_"+i,msgs[i],r,0xFF00B8D4,false);}}
     void drawResult(Canvas cv){long now=System.currentTimeMillis();
       float in=easeOut((now-resultAt)/420f);

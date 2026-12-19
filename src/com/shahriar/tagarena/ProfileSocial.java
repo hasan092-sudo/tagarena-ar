@@ -9,6 +9,9 @@ public final class ProfileSocial{
   public static final class Profile{
     public String id="",name="Player";public int avatarIcon=0,avatarColor=0,level=1,wins=0,kills=0,matches=0;
     public String favWeapon="";
+    /** v2.2: sync secret shared only inside the profile/friend code exchange; profile
+        auto-sync updates must prove they know it. updatedAt = newest profile change. */
+    public String syncSecret="";public long updatedAt=0;
     public Profile(){}
     public Profile(String id,String name,int ai,int ac,int lvl,int w,int k,int m,String fav){
       this.id=id;this.name=name;avatarIcon=ai;avatarColor=ac;level=lvl;wins=w;kills=k;matches=m;favWeapon=fav==null?"":fav;}
@@ -24,6 +27,13 @@ public final class ProfileSocial{
   public static String generatedName(Random r){
     String[] a={"Viper","Ghost","Raptor","Falcon","Shadow","Blaze","Storm","Echo"};
     return a[Math.abs(r.nextInt())%a.length]+"-"+(1000+Math.abs(r.nextInt())%9000);}
+  public static String newSyncSecret(Random r){
+    String chars="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+    StringBuilder sb=new StringBuilder();
+    for(int i=0;i<14;i++)sb.append(chars.charAt(Math.abs(r.nextInt())%chars.length()));
+    return sb.toString();}
+  public static boolean validSyncSecret(String s){
+    return s!=null&&s.matches("[A-Za-z0-9]{10,32}");}
   public static String newPlayerId(Random r){
     String chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";StringBuilder sb=new StringBuilder("TA");
     for(int i=0;i<8;i++)sb.append(chars.charAt(Math.abs(r.nextInt())%chars.length()));return sb.toString();}
@@ -48,11 +58,13 @@ public final class ProfileSocial{
     byte[] b=new byte[out.size()];for(int i=0;i<b.length;i++)b[i]=out.get(i);
     return new String(b,"UTF-8");}catch(Exception e){return null;}}
   public static String profileCode(Profile p){
-    String payload="1|"+p.id+"|"+sanitizeName(p.name)+"|"+p.avatarIcon+"|"+p.avatarColor+"|"+p.level
-      +"|"+p.wins+"|"+p.kills+"|"+p.matches+"|"+sanitizeName(p.favWeapon);
+    String payload="2|"+p.id+"|"+sanitizeName(p.name)+"|"+p.avatarIcon+"|"+p.avatarColor+"|"+p.level
+      +"|"+p.wins+"|"+p.kills+"|"+p.matches+"|"+sanitizeName(p.favWeapon)
+      +"|"+(p.syncSecret==null?"":p.syncSecret)+"|"+p.updatedAt;
     return "TA-PROFILE-"+b64enc(payload)+"."+String.format(Locale.US,"%04X",crc(payload));}
   public static String friendCode(Profile p){
-    String payload="1|"+p.id+"|"+sanitizeName(p.name)+"|"+p.avatarIcon+"|"+p.avatarColor;
+    String payload="2|"+p.id+"|"+sanitizeName(p.name)+"|"+p.avatarIcon+"|"+p.avatarColor
+      +"|"+(p.syncSecret==null?"":p.syncSecret)+"|"+p.updatedAt;
     return "TA-FRIEND-"+b64enc(payload)+"."+String.format(Locale.US,"%04X",crc(payload));}
   /** Accepts a full profile code, a friend code, or text containing one. Null if invalid. */
   public static Profile decode(String text){
@@ -68,15 +80,21 @@ public final class ProfileSocial{
     if(!want.equalsIgnoreCase(rest.substring(dot+1)))return null;
     String[] p=payload.split("\\|",-1);
     try{
-      if(full){if(p.length<10||!p[0].equals("1"))return null;
+      if(full){if(p.length<10||!(p[0].equals("1")||p[0].equals("2")))return null;
         Profile pr=new Profile(p[1],sanitizeName(p[2]),clampI(Integer.parseInt(p[3]),0,AVATAR_ICONS.length-1),
           clampI(Integer.parseInt(p[4]),0,AVATAR_COLORS.length-1),clampI(Integer.parseInt(p[5]),1,99),
           Math.max(0,Integer.parseInt(p[6])),Math.max(0,Integer.parseInt(p[7])),
           Math.max(0,Integer.parseInt(p[8])),p[9]);
+        if(p[0].equals("2")&&p.length>=12){
+          pr.syncSecret=validSyncSecret(p[10])?p[10]:"";
+          try{pr.updatedAt=Math.max(0,Long.parseLong(p[11]));}catch(Exception e){pr.updatedAt=0;}}
         return validId(pr.id)&&pr.name.length()>0?pr:null;}
-      if(p.length<5||!p[0].equals("1"))return null;
+      if(p.length<5||!(p[0].equals("1")||p[0].equals("2")))return null;
       Profile pr=new Profile(p[1],sanitizeName(p[2]),clampI(Integer.parseInt(p[3]),0,AVATAR_ICONS.length-1),
         clampI(Integer.parseInt(p[4]),0,AVATAR_COLORS.length-1),1,0,0,0,"");
+      if(p[0].equals("2")&&p.length>=7){
+        pr.syncSecret=validSyncSecret(p[5])?p[5]:"";
+        try{pr.updatedAt=Math.max(0,Long.parseLong(p[6]));}catch(Exception e){pr.updatedAt=0;}}
       return validId(pr.id)&&pr.name.length()>0?pr:null;
     }catch(Exception e){return null;}}
   static int clampI(int v,int lo,int hi){return Math.max(lo,Math.min(hi,v));}
@@ -100,6 +118,9 @@ public final class ProfileSocial{
   public static int addFriend(List<Profile> list,Profile p,String myId){
     if(p==null)return -2;if(p.id.equals(myId))return -1;
     Profile old=findById(list,p.id);
-    if(old!=null){list.remove(old);list.add(0,p);return 0;}
+    if(old!=null){ // refresh, but never lose a known sync secret / newer timestamp
+      if(!validSyncSecret(p.syncSecret)&&validSyncSecret(old.syncSecret))p.syncSecret=old.syncSecret;
+      if(p.updatedAt<old.updatedAt)p.updatedAt=old.updatedAt;
+      list.remove(old);list.add(0,p);return 0;}
     list.add(0,p);while(list.size()>100)list.remove(list.size()-1);return 1;}
 }

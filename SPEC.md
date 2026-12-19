@@ -173,3 +173,16 @@ He reported, and every item must be root-cause fixed and regression-tested:
 - Ship v2.1.0 same key/package, only latest APK; publish GitHub, delete v2.0.0 release after.
   Update-check must point at hasan092-sudo/tagarena-ar releases. Phone-only paths labelled
   untested until he confirms; never claim UI is fixed before his verdict.
+
+## v2.2 order 2026-12-19 late night (Shahriar)
+1. Name auto-sync: if a player changes their name (or avatar/profile), it auto-updates in
+   the friend list of everyone who has them added. No database: profile updates propagate
+   via ephemeral relay topics keyed by friend code + in-match/public sync; a friend who is
+   offline updates next time both are online — say this honestly in-game, never fake it.
+2. Chat: in-game free-text chat (type your own message, keyboard), AND the same chat outside
+   the game as a separate chat section (friend DMs + match chat), history stored only on the
+   phones, delivery via ephemeral relay (no database/account), unread badges, timestamps.
+3. Every profile has its own QR code (display + share as image; scan-to-add if feasible,
+   manual code always works).
+- Fold into v2.2.0 (supersedes unpublished v2.1.0 release), same key/package, only latest
+  APK; publish GitHub, delete v2.0.0 release after. Phone-only paths labelled untested.

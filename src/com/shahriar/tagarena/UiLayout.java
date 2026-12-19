@@ -12,29 +12,46 @@ public final class UiLayout {
     new Btn("practice","PRACTICE vs BOTS  •  OFFLINE",.415f,.275f,.545f,.095f),
     new Btn("sameroom","SAME ROOM  •  NO INTERNET",.415f,.385f,.265f,.095f),
     new Btn("online","FRIEND FAR  •  ONLINE",.695f,.385f,.265f,.095f),
-    new Btn("profile","PROFILE",.045f,.845f,.145f,.095f),
-    new Btn("friends","FRIENDS",.205f,.845f,.145f,.095f),
-    new Btn("loadout","WEAPONS",.365f,.845f,.145f,.095f),
-    new Btn("settings","SETTINGS",.525f,.845f,.145f,.095f),
-    new Btn("update_check","UPDATE",.685f,.845f,.145f,.095f),
-    new Btn("help","HELP",.845f,.845f,.115f,.095f));}
+    new Btn("profile","PROFILE",.030f,.845f,.125f,.095f),
+    new Btn("friends","FRIENDS",.165f,.845f,.125f,.095f),
+    new Btn("chat_list","CHAT",.300f,.845f,.125f,.095f),
+    new Btn("loadout","WEAPONS",.435f,.845f,.125f,.095f),
+    new Btn("settings","SETTINGS",.570f,.845f,.125f,.095f),
+    new Btn("update_check","UPDATE",.705f,.845f,.125f,.095f),
+    new Btn("help","HELP",.840f,.845f,.125f,.095f));}
   public static List<Btn> nameSetup(){return Arrays.asList(
     new Btn("name_enter","TYPE MY NAME",.27f,.52f,.46f,.09f),
     new Btn("name_skip","USE A GENERATED NAME",.27f,.63f,.46f,.08f));}
   public static List<Btn> profile(){return Arrays.asList(
     new Btn("back","BACK",.03f,.03f,.15f,.065f),
-    new Btn("profile_name","PLAYER NAME",.44f,.20f,.50f,.075f),
-    new Btn("profile_avatar_icon","AVATAR ICON",.44f,.29f,.50f,.075f),
-    new Btn("profile_avatar_color","AVATAR COLOUR",.44f,.38f,.50f,.075f),
-    new Btn("profile_share","SHARE MY PROFILE",.44f,.50f,.50f,.085f),
-    new Btn("profile_copy","COPY PROFILE CODE",.44f,.60f,.24f,.075f),
-    new Btn("friends","MY FRIENDS",.70f,.60f,.24f,.075f),
-    new Btn("profile_import","IMPORT A PROFILE CODE",.44f,.69f,.50f,.075f));}
+    new Btn("profile_name","PLAYER NAME",.44f,.185f,.50f,.07f),
+    new Btn("profile_avatar_icon","AVATAR ICON",.44f,.265f,.50f,.07f),
+    new Btn("profile_avatar_color","AVATAR COLOUR",.44f,.345f,.50f,.07f),
+    new Btn("profile_qr","MY PROFILE QR CODE",.44f,.43f,.50f,.075f),
+    new Btn("profile_share","SHARE MY PROFILE",.44f,.515f,.50f,.075f),
+    new Btn("profile_copy","COPY PROFILE CODE",.44f,.60f,.24f,.07f),
+    new Btn("friends","MY FRIENDS",.70f,.60f,.24f,.07f),
+    new Btn("profile_import","IMPORT A PROFILE CODE",.44f,.68f,.50f,.07f));}
+  public static List<Btn> profileQr(){return Arrays.asList(
+    new Btn("back_profile","BACK",.03f,.03f,.15f,.065f),
+    new Btn("qr_share","SHARE QR IMAGE",.60f,.34f,.34f,.085f),
+    new Btn("profile_copy","COPY PROFILE CODE",.60f,.445f,.34f,.075f),
+    new Btn("friend_add","ADD FRIEND (PASTE CODE)",.60f,.535f,.34f,.075f),
+    new Btn("friends","MY FRIENDS",.60f,.625f,.34f,.075f));}
+  public static List<Btn> chatList(){return Arrays.asList(
+    new Btn("back","BACK",.03f,.03f,.15f,.065f),
+    new Btn("friends","FRIENDS",.79f,.03f,.18f,.065f));}
+  public static List<Btn> chatThread(){return Arrays.asList(
+    new Btn("chat_back","BACK",.03f,.03f,.15f,.065f),
+    new Btn("chat_invite","INVITE TO MATCH",.60f,.03f,.19f,.065f),
+    new Btn("chat_remove","REMOVE FRIEND",.805f,.03f,.165f,.065f));}
   public static List<Btn> friends(){return Arrays.asList(
     new Btn("back","BACK",.03f,.03f,.15f,.065f),
-    new Btn("friend_add","ADD FRIEND (PASTE CODE)",.56f,.115f,.40f,.075f),
-    new Btn("friend_share_mine","SHARE MY CODE",.56f,.205f,.40f,.075f),
-    new Btn("profile","MY PROFILE",.56f,.295f,.40f,.075f));}
+    new Btn("friend_add","ADD FRIEND (PASTE CODE)",.56f,.115f,.40f,.07f),
+    new Btn("friend_share_mine","SHARE MY CODE",.56f,.195f,.40f,.07f),
+    new Btn("profile_qr","MY PROFILE QR CODE",.56f,.275f,.40f,.07f),
+    new Btn("profile","MY PROFILE",.56f,.355f,.40f,.07f),
+    new Btn("chat_list","CHAT",.56f,.435f,.40f,.07f));}
   public static List<Btn> update(){return Arrays.asList(
     new Btn("back","BACK",.03f,.03f,.15f,.065f),
     new Btn("update_now","CHECK FOR UPDATE",.27f,.70f,.46f,.09f),
@@ -142,6 +159,6 @@ public final class UiLayout {
     new Btn("quit_match","MAIN MENU",.52f,.825f,.34f,.085f));}
   public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f),
     new Btn("help_page","NEXT PAGE >>",.72f,.90f,.24f,.07f));}
-  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),pause(),result(),help(),picker(8),picker(4),pickerStepper());}
+  public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),nameSetup(),profile(),profileQr(),chatList(),chatThread(),friends(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),pause(),result(),help(),picker(8),picker(4),pickerStepper());}
   public static Btn hitTest(List<Btn> btns,float nx,float ny){for(Btn b:btns)if(b.hit(nx,ny))return b;return null;}
 }

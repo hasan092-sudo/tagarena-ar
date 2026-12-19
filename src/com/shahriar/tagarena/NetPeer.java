@@ -186,6 +186,69 @@ public final class NetPeer {
     }}).start();
   }
   public void stopPublic(){publicRun=false;if(publicMqtt!=null)publicMqtt.close();publicMqtt=null;}
+  // ---------- v2.2 social client: profile sync + chat on ephemeral topics ----------
+  public static byte[] mqttSubscribePacket(int packetId,String[] topics){
+    java.io.ByteArrayOutputStream body=new java.io.ByteArrayOutputStream();
+    body.write((packetId>>8)&0xFF);body.write(packetId&0xFF);
+    for(String t:topics){byte[] ts=mqttString(t);body.write(ts,0,ts.length);body.write(0);}
+    return mqttPacket(0x82,body.toByteArray());}
+  private Mqtt socialMqtt; private volatile boolean socialRun=false,socialConnected=false;
+  private String[] socialTopics=new String[0];
+  public boolean isSocialConnected(){return socialConnected&&socialMqtt!=null;}
+  public synchronized boolean socialPublish(String topic,String payload){
+    if(!isSocialConnected())return false;
+    try{socialMqtt.publish(topic,payload);return true;}
+    catch(Exception e){socialConnected=false;return false;}}
+  public void socialSetTopics(String[] topics,TopicCb tcb){
+    String[] next=topics==null?new String[0]:topics;
+    if(socialRun&&java.util.Arrays.equals(socialTopics,next))return;
+    socialTopics=next;socialStart(tcb);}
+  public void socialStart(final TopicCb tcb){
+    socialStop();socialRun=true;
+    final String[] topics=socialTopics;
+    new Thread(new Runnable(){public void run(){
+      int attempt=0;
+      while(socialRun){
+        for(String[] broker:BROKERS){
+          if(!socialRun)return;
+          try{
+            Mqtt m=new Mqtt();m.broker=broker[0]+":"+broker[1];
+            m.sock=broker[2].equals("1")?SSLSocketFactory.getDefault().createSocket():new Socket();
+            m.sock.connect(new InetSocketAddress(broker[0],Integer.parseInt(broker[1])),6000);
+            m.sock.setSoTimeout(9000);
+            m.out=m.sock.getOutputStream();m.in=m.sock.getInputStream();
+            String cid="tagarena-social-"+Math.abs(new Random().nextInt(999999999));
+            m.out.write(mqttPacket(0x10,concat(mqttString("MQTT"),new byte[]{4,2,0,60},mqttString(cid))));
+            m.out.flush();
+            int[] pkt=readMqtt(m.in);if(pkt==null||pkt[0]!=2)throw new IOException("relay refused connection");
+            if(topics.length>0){
+              m.out.write(mqttSubscribePacket(7,topics));m.out.flush();readMqtt(m.in);}
+            m.sock.setSoTimeout(0);
+            socialMqtt=m;socialConnected=true;attempt=0;
+            cb.onStatus("Social relay connected ("+broker[0]+") — profile sync + chat live, nothing stored.");
+            final Mqtt fm=m;
+            Thread ping=new Thread(new Runnable(){public void run(){
+              while(socialRun&&socialMqtt==fm){
+                try{Thread.sleep(25000);fm.ping();}catch(Exception e){return;}}}});
+            ping.setDaemon(true);ping.start();
+            while(socialRun&&socialMqtt==fm){
+              Object[] msg=readMqttMsg(m.in);if(msg==null)break;
+              if(msg[1]!=null&&msg[2]!=null)tcb.onTopicMessage((String)msg[2],(String)msg[1]);}
+            socialConnected=false;m.close();
+            if(!socialRun)return;
+            cb.onStatus("Social relay dropped — reconnecting (chat queues safely)...");
+          }catch(Exception e){
+            socialConnected=false;
+            if(!socialRun)return;
+          }
+        }
+        if(!socialRun)return;
+        attempt++;
+        try{Thread.sleep(Math.min(20000L,3000L*attempt));}catch(Exception e){return;}
+      }}}).start();}
+  public void socialStop(){socialRun=false;socialConnected=false;
+    if(socialMqtt!=null)socialMqtt.close();socialMqtt=null;}
+
   public boolean isPublicRunning(){return publicRun;}
   private int[] readMqtt(InputStream in)throws Exception{Object[] m=readMqttMsg(in);return m==null?null:new int[]{(Integer)m[0]};}
   private Object[] readMqttMsg(InputStream in)throws Exception{

@@ -60,6 +60,17 @@ direct connection. Nothing is stored on a server.
 - **Friends:** local friends list, add by profile/friend code, invite a friend straight
   into an online match room, remove friends. No account, no database — codes carry the
   profile snapshot, the list stays on your phone.
+- **Name/profile auto-sync:** change your name or avatar and it auto-updates in the friend
+  list of everyone who added you, over ephemeral relay topics authenticated by a secret
+  that only exists inside the code you exchanged. It updates when both phones are online
+  (the game says so honestly); nothing is stored on any server.
+- **Chat in-game and outside:** free-text typing with the real keyboard inside a match
+  (plus quick messages), and a separate CHAT section with friend DMs and match chat that
+  continues after the match. Unread badges, timestamps, delivered/queued states, offline
+  queueing, and history stored only on the phones. Removing a friend stops their chat.
+- **Profile QR code:** every profile has its own QR code (PROFILE → MY PROFILE QR CODE),
+  shareable as an image; friends scan it with any QR app and paste the code, or add by
+  manual code. In-game QR scanning is on the roadmap — no fake scanner button.
 - **In-game update check:** UPDATE on the menu (or in Settings) checks GitHub Releases,
   shows what is new, downloads with progress and opens the Android installer. Android
   installs over the old version, so profile, friends, settings and stats are preserved.
@@ -72,7 +83,7 @@ direct connection. Nothing is stored on a server.
 ## Download
 
 Get the APK from the [Releases](../../releases) page. Requires Android 8.0 or newer.
-The whole game is about 213 KB: native Android with zero external dependencies.
+The whole game is about 249 KB: native Android with zero external dependencies.
 
 ## Build
 
@@ -86,10 +97,12 @@ Requires a JDK and the Android SDK (`ANDROID_SDK_ROOT` or the default toolchain 
 ## Honest status
 
 Camera person-detection (beta heuristic, can be switched off), far-online and Auto Public
-peer-to-peer on real mobile networks, LAN discovery, gyro feel, torch and real dark-room
-night-vision performance still need confirmation on real phones. Some mobile networks (symmetric NAT) may block direct peer-to-peer; the game shows
-the reason and offers WiFi/manual-invite fallbacks. Roadmap: QR join, voice chat, up to
-8 players, team revive, TURN fallback, ML-Kit pose detection and ARCore anchoring.
+peer-to-peer on real mobile networks, name auto-sync and chat delivery between two real
+phones, LAN discovery, gyro feel, torch and real dark-room night-vision performance still
+need confirmation on real phones. Some mobile networks (symmetric NAT) may block direct
+peer-to-peer; the game shows the reason and offers WiFi/manual-invite fallbacks, and chat
+queues safely while offline. Roadmap: in-game QR scanning, voice chat, up to 8 players,
+team revive, TURN fallback, ML-Kit pose detection and ARCore anchoring.
 
 ## Safety
 
