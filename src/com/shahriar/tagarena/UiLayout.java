@@ -74,7 +74,8 @@ public final class UiLayout {
     new Btn("friend_share_mine","SHARE MY CODE",.56f,.195f,.40f,.07f),
     new Btn("profile_qr","MY PROFILE QR CODE",.56f,.275f,.40f,.07f),
     new Btn("profile","MY PROFILE",.56f,.355f,.40f,.07f),
-    new Btn("chat_list","CHAT",.56f,.435f,.40f,.07f));}
+    new Btn("chat_list","CHAT",.56f,.435f,.40f,.07f),
+    new Btn("qr_scan","SCAN FRIEND QR (CAMERA)",.56f,.515f,.40f,.07f));}
   public static List<Btn> update(){return Arrays.asList(
     new Btn("back","BACK",.03f,.03f,.15f,.065f),
     new Btn("update_now","CHECK FOR UPDATE",.27f,.70f,.46f,.09f),
@@ -113,7 +114,8 @@ public final class UiLayout {
     new Btn("diff_easy","EASY",.14f,.48f,.22f,.08f),new Btn("diff_normal","NORMAL",.39f,.48f,.22f,.08f),new Btn("diff_hard","HARD",.64f,.48f,.22f,.08f),
     new Btn("mode_elim","DUEL / ELIMINATION",.14f,.60f,.35f,.075f),new Btn("mode_dm","DEATHMATCH",.51f,.60f,.35f,.075f),
     new Btn("dm_time","MATCH TIME",.32f,.695f,.36f,.065f),
-    new Btn("start_practice","START MATCH",.27f,.785f,.46f,.09f),new Btn("back","BACK",.03f,.03f,.16f,.06f));}
+    new Btn("start_practice","START MATCH",.14f,.785f,.34f,.09f),
+    new Btn("spectate","SPECTATE BOTS",.52f,.785f,.34f,.09f),new Btn("back","BACK",.03f,.03f,.16f,.06f));}
   public static List<Btn> connectSetup(){return Arrays.asList(
     new Btn("mode_elim","DUEL / ELIMINATION",.14f,.365f,.35f,.065f),new Btn("mode_dm","DEATHMATCH",.51f,.365f,.35f,.065f),
     new Btn("dm_time","MATCH TIME",.32f,.445f,.36f,.06f),
@@ -156,7 +158,9 @@ public final class UiLayout {
     new Btn("set_night_red","DIM RED HUD",.52f,.616f,.40f,.058f),
     new Btn("set_torch","TORCH / FLASHLIGHT",.08f,.684f,.40f,.058f),
     new Btn("hud_editor","HUD LAYOUT EDITOR",.52f,.684f,.40f,.058f),
-    new Btn("back_settings","<< BACK",.27f,.765f,.46f,.075f));}
+    new Btn("set_walk","WALK-AROUND VIEWPOINT",.08f,.752f,.40f,.058f),
+    new Btn("set_walk_sens","WALK SENSITIVITY",.52f,.752f,.40f,.058f),
+    new Btn("back_settings","<< BACK",.27f,.828f,.46f,.065f));}
   // sensitivity slider track (drag)
   public static final float[] SENS_TRACK={.14f,.335f,.72f,.045f};
   public static List<Btn> loadoutSlots(){return Arrays.asList(
@@ -195,8 +199,9 @@ public final class UiLayout {
     new Btn("reconnect","RECONNECT",.27f,.695f,.46f,.06f),
     new Btn("quit_match","QUIT TO MENU",.27f,.765f,.46f,.07f));}
   public static List<Btn> result(){return Arrays.asList(
-    new Btn("rematch","REMATCH",.14f,.825f,.34f,.085f),
-    new Btn("quit_match","MAIN MENU",.52f,.825f,.34f,.085f));}
+    new Btn("rematch","REMATCH",.08f,.825f,.27f,.085f),
+    new Btn("killcam","KILLCAM",.38f,.825f,.24f,.085f),
+    new Btn("quit_match","MAIN MENU",.65f,.825f,.27f,.085f));}
   public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f),
     new Btn("help_page","NEXT PAGE >>",.72f,.90f,.24f,.07f));}
   // v2.4 lobby: host controls size/bot-fill/auto-start + START; guest readies up.

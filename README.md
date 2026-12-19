@@ -16,6 +16,30 @@ direct connection. Nothing is stored on a server.
 - **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
   no-internet state with retry instead of hanging.
 
+## What's new in v2.5.0 — WALK-AROUND viewpoint, everything visible, realistic reloads
+- **Everything visible:** shield bubble with HP around the player, grenade arcs/bounce
+  seen by both players, opponent's held weapon + name, weapon switch, reload, muzzle
+  flash/tracer, crouch/peek/cover/decoy states — all synced.
+- **Voice chat** (explicit mic toggle + MIC LIVE indicator), **in-game QR camera scan**
+  for friend profiles, **spectator mode** (watch bots fight), **killcam replay**,
+  **match history + achievements**, **8 emotes/quick signals**.
+- **123 weapons** (added boomerang, chakram, whip, stun baton, sai, blowgun, atlatl,
+  harpoon, flare gun, air rifle, paintball, net launcher).
+- **Realistic reload animation, sound and time per weapon family** — magazine/bolt/
+  lever/pump/cylinder/bow/launcher/belt manual-of-arms stages studied from real reload
+  references and recreated as original animation + synthesized sound (no copied
+  footage/audio); reload durations match real family times (black-powder scaled for
+  gameplay). Honest: realistic approximation, not recordings or motion capture.
+- **Turn + walk HERE, look around HIS room:** in Live Room, your gyro heading and your
+  walking steps (accelerometer step detection) move your viewpoint around your friend's
+  live room — walking forward zooms in, walking sideways parallaxes near/far objects,
+  and the opponent/cover hit zones follow, so you shoot from where you walked to. He
+  does the same around your room, independently. MORE > WALK-AROUND / RECENTRE VIEW /
+  WALK SENS (LOW/NORMAL/HIGH), also in Settings. **Watch your real surroundings while
+  walking!** Honest limit: his cameras are fixed, so walking shifts your viewpoint
+  inside what they captured — it cannot see behind furniture or walls, and the side
+  gaps stay hatched. Sensors run low-rate only during a live match.
+
 ## What's new in v2.4.0 — LIVE ROOM, lobby, dual camera
 - **Live Room (Friend Far / Auto Public):** with BOTH players' explicit consent you see
   your opponent's **actual room live** (WebRTC video, phone-to-phone, signalling over the
@@ -40,7 +64,7 @@ direct connection. Nothing is stored on a server.
 
 ## Features
 
-- **111 weapons** — every weapon family and era: historical melee (katana, axe, spear,
+- **123 weapons** — every weapon family and era: historical melee (katana, axe, spear,
   mace, halberd…), bows/crossbows/slingshot, musket/flintlock/blunderbuss, pistols and
   revolvers, SMGs and PDWs, assault/battle rifles and carbines, DMRs and snipers
   (incl. anti-materiel), pump/semi/auto/double-barrel shotguns, LMG/GPMG/HMG/minigun,
@@ -96,7 +120,7 @@ direct connection. Nothing is stored on a server.
   queueing, and history stored only on the phones. Removing a friend stops their chat.
 - **Profile QR code:** every profile has its own QR code (PROFILE → MY PROFILE QR CODE),
   shareable as an image; friends scan it with any QR app and paste the code, or add by
-  manual code. In-game QR scanning is on the roadmap — no fake scanner button.
+  manual code. In-game QR scanning works too (FRIENDS → SCAN FRIEND QR).
 - **In-game update check:** UPDATE on the menu (or in Settings) checks GitHub Releases,
   shows what is new, downloads with progress and opens the Android installer. Android
   installs over the old version, so profile, friends, settings and stats are preserved.
@@ -109,9 +133,9 @@ direct connection. Nothing is stored on a server.
 ## Download
 
 Get the APK from the [Releases](../../releases) page. Requires Android 8.0 or newer.
-The game is about 5.1 MB of genuine content: original arena artwork, enemy and
-weapon art, stereo music and sound effects, and bundled fonts — native Android with
-zero external dependencies and no filler bytes.
+The game is about 15 MB of genuine content: original arena artwork, enemy and
+weapon art, stereo music and sound effects, bundled fonts, and the WebRTC native
+library for Live Room video/voice — no filler bytes.
 
 ## Build
 
@@ -129,7 +153,7 @@ peer-to-peer on real mobile networks, name auto-sync and chat delivery between t
 phones, LAN discovery, gyro feel, torch and real dark-room night-vision performance still
 need confirmation on real phones. Some mobile networks (symmetric NAT) may block direct
 peer-to-peer; the game shows the reason and offers WiFi/manual-invite fallbacks, and chat
-queues safely while offline. Roadmap: in-game QR scanning, voice chat, up to 8 players,
+queues safely while offline. Roadmap: online spectator, more than 2 online humans,
 team revive, TURN fallback, ML-Kit pose detection and ARCore anchoring.
 
 ## Safety

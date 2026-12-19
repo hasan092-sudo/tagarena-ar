@@ -264,3 +264,27 @@ duel-reset/victory worked. Problems he reported + visible in frames:
   Honest limit in UI: front+back cover opposite directions; sides between lenses are
   gaps (ultrawide reduces them) — seamless true 360 needs a 360 camera; never fake the
   missing sides. Battery rules from dual-camera order still apply.
+
+- Walk-around viewpoint (Shahriar 2026-12-20, clarifying): "ami phone nia ghurle ar
+  hatle friend ar room ar charpas phone a dekhte parbo — ami aikhane hatle or ase pase
+  ki ase dekhbo, ar oi hatle ghurle amar ase pase dekhbe ar marte parbe." My turning AND
+  walking here moves my viewpoint around the friend's room on my phone; his turning/
+  walking does the same around my room, and shooting works from that viewpoint.
+  Implement motion-tracked viewpoint: gyro heading + step/position estimation (and
+  ARCore pose where available) maps to virtual position around the opponent's live
+  surround feed — pan/zoom/parallax shift, opponent position/hit zones follow viewpoint,
+  recentre button, movement sensitivity picker, safety warning to watch real surroundings.
+  Honest limit in UI: his cameras are fixed, so walking shifts viewpoint within what his
+  cameras captured; it cannot reveal things hidden behind furniture/walls — true
+  walk-behind needs depth/3D scanning. Never fake unseen areas.
+
+- Visible actions + completeness (Shahriar 2026-12-20): when someone takes shield/safety
+  or throws a grenade, it must be SEEN; who is holding what, what they are shooting with
+  — everything visible. Any missing weapon add it; any missing feature add it; he must
+  not have to say again that this/that is missing — everything needed or beneficial, give
+  all. Implement: shield bubble/barrier visibly around player in live feed + hologram,
+  grenade projectile arc + explosion visible to both, opponent held-weapon viewmodel/
+  nameplate + weapon-switch/reload/muzzle visible, completeness audit against SPEC and
+  roadmap, add every genuinely feasible beneficial feature (e.g. voice chat toggle on
+  the WebRTC link, in-game QR scan, spectator, killcam, emotes) with no dead options;
+  anything not feasible labelled roadmap honestly in report, never a dead button.

@@ -12,7 +12,8 @@ public final class SoundFx {
   private static final String[] NAMES={"shot","shot_heavy","shot_auto","shotgun","sniper","pistol",
     "boom","launch","laser","plasma","rail","freeze","flame","bow","slash","melee_hit","hit",
     "headshot","tag","hurt","reload","empty","pickup","scan","lock","click","win","lose",
-    "shieldblock","refill","round","connect","taser","throw"};
+    "shieldblock","refill","round","connect","taser","throw",
+    "revolver","bolt","suppressed","musket","crossbow"};
   public static void setVolume(float v){volume=Math.max(0,Math.min(1,v));}
   public static void init(Context ctx){
     try{
@@ -41,31 +42,20 @@ public final class SoundFx {
     AudioTrack t=new AudioTrack(AudioManager.STREAM_MUSIC,SR,AudioFormat.CHANNEL_OUT_MONO,
       AudioFormat.ENCODING_PCM_16BIT,pcm.length*2,AudioTrack.MODE_STATIC);
     t.write(pcm,0,pcm.length);tracks.put(name,t);}
-  public static void play(boolean enabled,String name){if(!enabled||volume<=0)return;
+  public static void play(boolean enabled,String name){play(enabled,name,1f);}
+  public static void play(boolean enabled,String name,float pitch){
+    if(!enabled||volume<=0)return;
     try{Integer id=poolIds.get(name);
       if(pool!=null&&id!=null&&id>0){
-        float rate=0.96f+(float)Math.random()*0.08f;
+        float rate=pitch*(0.98f+(float)Math.random()*0.04f);
         if(pool.play(id,volume,volume,1,0,rate)!=0)return;}
     }catch(Exception e){}
     try{AudioTrack t=tracks.get(name);if(t==null)return;t.stop();t.reloadStaticData();
       t.setVolume(volume);try{t.setPlaybackRate(21000+(int)(Math.random()*3000));}catch(Exception e2){}t.play();}catch(Exception e){}}
-  /** Distinct bundled sound per weapon family/kind/effect. */
-  public static String weaponSound(Weapons.W w){
-    if(w.kind==Weapons.Kind.MELEE)return "slash";
-    if(w.id.equals("taser"))return "taser";
-    if(w.category.equals("THROWABLES"))return "throw";
-    if(w.category.equals("HISTORICAL")&&(w.kind==Weapons.Kind.PROJECTILE))return "bow";
-    if(w.kind==Weapons.Kind.HOMING||w.kind==Weapons.Kind.SPLASH_ARC)return "launch";
-    if(w.kind==Weapons.Kind.CHARGE)return "rail";
-    if(w.kind==Weapons.Kind.BEAM)return w.effect.equals("slow")?"freeze":w.id.contains("plasma")||w.id.contains("ion")?"plasma":"laser";
-    if(w.kind==Weapons.Kind.CONE)return w.effect.equals("slow")?"freeze":"flame";
-    if(w.kind==Weapons.Kind.PROJECTILE)return w.category.equals("LAUNCHERS")?"launch":"bow";
-    if(w.kind==Weapons.Kind.PELLET)return "shotgun";
-    if(w.category.equals("SNIPERS"))return "sniper";
-    if(w.category.equals("PISTOLS"))return "pistol";
-    if(w.category.equals("HEAVY")||w.dmg>=42)return "shot_heavy";
-    if(w.auto&&w.rpm>=700)return "shot_auto";
-    return "shot";}
+  /** Distinct bundled sound per weapon, matched to real action/calibre. */
+  public static String weaponSound(Weapons.W w){return WeaponRealism.soundName(w);}
+  public static void playWeapon(boolean enabled,Weapons.W w){
+    play(enabled,WeaponRealism.soundName(w),WeaponRealism.pitch(w));}
   private static short[] tone(float sec,float freq,float vol){int n=(int)(SR*sec);short[] o=new short[n];
     for(int i=0;i<n;i++){double env=1.0-(double)i/n;o[i]=(short)(Math.sin(2*Math.PI*freq*i/SR)*vol*env*32767);}return o;}
   private static short[] sweep(float sec,float f0,float f1,float vol){int n=(int)(SR*sec);short[] o=new short[n];double ph=0;

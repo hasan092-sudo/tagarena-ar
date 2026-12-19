@@ -22,6 +22,8 @@ public final class VideoCall {
   private PeerConnection pc; private VideoCapturer capturer,frontCapturer;
   private SurfaceTextureHelper helper,frontHelper; private VideoSource source,frontSource;
   private VideoTrack localTrack,remoteTrack,frontTrack,remoteFrontTrack;
+  private AudioSource audioSource; private AudioTrack localAudio;
+  public boolean micAvailable=false,micOn=false;
   private RtpSender backSender,frontSender;
   public final SurfaceViewRenderer remoteRenderer;
   public final SurfaceViewRenderer remoteFrontRenderer; // opponent's face PiP
@@ -60,7 +62,9 @@ public final class VideoCall {
     }catch(Exception e){return false;}}
   public boolean isLive(){return gotFrame&&!closed;}
 
-  public void start(final boolean initiator,final boolean dual){
+  public void start(final boolean initiator,final boolean dual){start(initiator,dual,false,false);}
+  public void start(final boolean initiator,final boolean dual,
+      final boolean micAllowed,final boolean micStartOn){
     try{
       PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions
         .builder(ctx).createInitializationOptions());
@@ -69,6 +73,7 @@ public final class VideoCall {
       remoteFrontRenderer.init(egl.getEglBaseContext(),null);
       localFrontRenderer.init(egl.getEglBaseContext(),null);
       factory=PeerConnectionFactory.builder()
+        .setAudioDeviceModule(org.webrtc.audio.JavaAudioDeviceModule.builder(ctx).createAudioDeviceModule())
         .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(),true,true))
         .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext()))
         .createPeerConnectionFactory();
@@ -169,6 +174,12 @@ public final class VideoCall {
         public void onTrack(RtpTransceiver t){}
       });
       if(pc==null){cb.onFailed("could not create peer connection");return;}
+      if(micAllowed){try{ // voice chat: mic track exists, muted until toggled on
+          audioSource=factory.createAudioSource(new MediaConstraints());
+          localAudio=factory.createAudioTrack("tagarena-voice",audioSource);
+          localAudio.setEnabled(micStartOn);micOn=micStartOn;micAvailable=true;
+          pc.addTrack(localAudio,Collections.singletonList("tagarena-stream"));
+        }catch(Exception e){micAvailable=false;}}
       backSender=pc.addTrack(localTrack,Collections.singletonList("tagarena-stream"));
       if(frontTrack!=null)
         frontSender=pc.addTrack(frontTrack,Collections.singletonList("tagarena-stream"));
@@ -180,7 +191,7 @@ public final class VideoCall {
   private void createOffer(){
     MediaConstraints mc=new MediaConstraints();
     mc.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveVideo","true"));
-    mc.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio","false"));
+    mc.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio","true"));
     pc.createOffer(new SdpObserver(){
       public void onCreateSuccess(final SessionDescription sdp){
         pc.setLocalDescription(new SimpleSdpObserver(),sdp);
@@ -193,7 +204,7 @@ public final class VideoCall {
   private void createAnswer(){
     MediaConstraints mc=new MediaConstraints();
     mc.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveVideo","true"));
-    mc.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio","false"));
+    mc.mandatory.add(new MediaConstraints.KeyValuePair("OfferToReceiveAudio","true"));
     pc.createAnswer(new SdpObserver(){
       public void onCreateSuccess(final SessionDescription sdp){
         pc.setLocalDescription(new SimpleSdpObserver(),sdp);
@@ -255,6 +266,10 @@ public final class VideoCall {
       cb.onPersonRatio(tot>0?(float)skin/tot:0,totH>0?(float)skinH/totH:0);
     }catch(Exception e){}
   }
+  /** Voice chat toggle: mic only ever on by explicit toggle (consent). */
+  public boolean setMic(boolean on){
+    if(localAudio==null){micAvailable=false;return false;}
+    localAudio.setEnabled(on);micOn=on;return true;}
   public void setLocalEnabled(boolean on){
     if(localTrack!=null)localTrack.setEnabled(on);
     if(frontTrack!=null)frontTrack.setEnabled(on);}
@@ -279,6 +294,8 @@ public final class VideoCall {
     try{if(frontCapturer!=null)frontCapturer.stopCapture();}catch(Exception e){}
     try{if(capturer!=null)capturer.dispose();}catch(Exception e){}
     try{if(frontCapturer!=null)frontCapturer.dispose();}catch(Exception e){}
+    try{if(localAudio!=null)localAudio.dispose();}catch(Exception e){}
+    try{if(audioSource!=null)audioSource.dispose();}catch(Exception e){}
     try{if(source!=null)source.dispose();}catch(Exception e){}
     try{if(frontSource!=null)frontSource.dispose();}catch(Exception e){}
     try{if(pc!=null)pc.close();}catch(Exception e){}

@@ -1,15 +1,130 @@
-# TagArena AR v2.4.0 — Build Report (2026-12-20)
+# TagArena AR v2.5.0 — Build Report (2026-12-20)
 
-APK: `TagArenaAR-v2.4.apk` — 15,446,740 bytes (~14.7 MB; grew from 5.1 MB because of the
-real WebRTC native library, ARM only), package `com.shahriar.tagarena`, version 2.4.0
-(code 8), min Android 8.0 (API 26), target API 34, landscape.
-SHA-256: `7071e216f5902daaca32927005b1d18345f2ebc2f3b1f0a6ee57b1a2e384a862`.
-Same signing certificate as v1.0–v2.3 (SHA-256 `b0fa828b…a6e5e`, verified identical on
-v2.3/v2.4 APKs; v2+v3 schemes verify) — installs over v2.3.0 keeping data.
+APK: `TagArenaAR-v2.5.apk` — 15,803,438 bytes (~15.1 MB, real WebRTC native library,
+ARM only), package `com.shahriar.tagarena`, version 2.5.0 (code 9), min Android 8.0
+(API 26), target API 34, landscape.
+SHA-256: `6760986e34f6d33fe4497e2bd0110cd968983f68a37fff6d9155c80cde5714ce`.
+Same signing certificate as v1.0–v2.4 (SHA-256 `b0fa828b…a6e5e`, verified identical on
+v2.4/v2.5 APKs; v2+v3 schemes verify) — installs over v2.3.0 keeping data (v2.4.0 was
+built but never released; this amends it before publish).
 Keystore/password local only, never uploaded/printed. NOT uploaded to GitHub by the
-builder — parent publishes v2.4.0 and deletes v2.3.0. Old APK/intermediates deleted.
+builder — parent publishes v2.5.0 and deletes v2.3.0. Old APK/intermediates deleted.
 
-## Skills used (named proof)
+## v2.5 walk-around viewpoint (Shahriar's clarification)
+"ami phone nia ghurle ar hatle friend ar room ar charpas phone a dekhte parbo — ami
+aikhane hatle or ase pase ki ase dekhbo, ar oi hatle ghurle amar ase pase dekhbe ar
+marte parbe." Turning AND walking HERE moves YOUR viewpoint around the friend's live
+room; his turning/walking does the same around yours, independently, and shooting
+works from that viewpoint.
+- `ViewpointLogic` (pure Java): gyro heading/pitch (deadzone vs drift, pitch clamped)
+  + accelerometer step detection (gravity-baseline peak, refractory/re-arm) with
+  dead-reckoning (0.65 m stride, viewpoint clamped to a 3 m radius). Frame-rate-
+  independent exponential smoothing (gamedev-camera-systems rule).
+- One transform drives everything: live feed pan/zoom (walking forward zooms into his
+  room), opponent avatar/person hit zones, cover objects + tap rects + cover-finder
+  arrows, radar viewpoint dot, hit test + effective depth — so hits register from the
+  current viewpoint, near objects parallax more than far ones.
+- MORE cluster: WALK-AROUND ON/OFF, RECENTRE VIEW, WALK SENS LOW/NORMAL/HIGH; same
+  options as tap-to-change pickers in Settings > More Options. Recentre also on live
+  start and duel reset. Safety notice on first live match + status line + help page.
+- Honest limit in-game: his cameras are fixed — walking shifts the viewpoint inside
+  what they captured, cannot reveal behind furniture/walls, side gaps stay hatched,
+  pixels never invented. ARCore pose NOT used (no ARCore dependency in this build;
+  gyro+steps are the real sensors) — stated here, not claimed in-game.
+- Battery: gyro/accelerometer at SENSOR_DELAY_UI, only in a live match with
+  walk-around on; unregistered on pause/outside match.
+- Tests: 4,512 JVM checks pass, 0 fail (was 4,361); no-dead-options 179 actions.
+  New: heading/steps -> pan/zoom/parallax, radius clamp, recentre, hit-zone transform
+  (hit at transformed centre, miss at old centre), toggle identity, sensitivity
+  scaling, step detector (still=0, 5 footfalls=5), smoothing fps-independence,
+  sensor gating, independent viewpoints.
+- Skills (named proof): `gamedev-camera-systems` (exp smoothing, deadzone, clamped
+  view/pitch), `gamedev-input-systems` (named actions, deadzone), plus v2.4 set below;
+  `android_app_release_acceptance_gate` (phone-only paths labelled untested).
+  No genuinely better motion-tracking skill in catalog search, so no download.
+- UNTESTED on real phones: walking viewpoint feel/accuracy, step detection on his
+  iQOO Neo10, gyro heading drift, feed pan/zoom while walking, hit registration from
+  a walked viewpoint, battery drain with sensors on. JVM tests prove logic only.
+
+## v2.5 additions — everything visible, completeness, realistic animation/sound/reload
+- **Everything visible + synced** (`VisibleLogic`, STATE extended backward-compatibly):
+  shield bubble around own view + opponent with HP/decay, SHIELDUP/DECOYUP events;
+  grenade/throwable arcs with bounce + ground shadow + name label seen by BOTH players
+  (GRENADE event, visual-only on receiver to avoid double damage); opponent held weapon
+  sprite in hands + nameplate "weapon name", weapon switch feed, RELOADING label,
+  muzzle flash + tracer from opponent position (SHOT event, 90 ms throttle), shot sound;
+  CROUCHED/PEEKING/IN COVER labels, remote decoy hologram, dodge movement. Bots show
+  held weapon + nameplate too.
+- **Completeness:** voice chat over existing WebRTC (RECORD_AUDIO, explicit VOICE toggle
+  consent, mic track muted until toggled, MIC LIVE indicator, honest toast if live room
+  must restart); in-game QR camera scan (ZXing core 3.5.3 from Maven Central, audited:
+  332 entries classes/META-INF only, no hooks/settings/js; JVM encode->decode roundtrip
+  test); spectator mode (Practice SPECTATE BOTS — bots fight, player cannot fire/be hit);
+  killcam replay (4 s snapshot ring, Result KILLCAM panel, killer name/weapon); match
+  history (last 10 local, profile shows recent 3); achievements (local thresholds);
+  8 emotes/quick signals synced with speech bubbles both sides.
+- **123 weapons** (was 111): added boomerang, chakram, battle whip, stun baton, twin sai,
+  blowgun, atlatl, harpoon gun, flare gun, air rifle, paintball marker, net launcher.
+  Sprite sheet regenerated from Weapons.java (123 ids).
+- **Realistic animation** (`AnimLogic`, families MAGAZINE/BOLT/LEVER/PUMP/CYLINDER/BOW/
+  LAUNCHER/MELEE/BELT/ENERGY): reload pose driven by real reload progress (mag/cylinder/
+  cell out then in, bolt/lever cycle, pump shell-by-shell pulses, bow draw, launcher
+  breech, belt cover), switch holster/draw 420 ms, throw swing 480 ms, shield deploy
+  overshoot, ADS blend to centre, recoil kick/decay, hit flinch, death fall, victory
+  bounce. Interrupt rule: switching weapon cancels reload, ammo untouched. Opponent sees
+  reload/switch/muzzle states via STATE/SHOT.
+- **Reference-informed reload stages** (YouTube/manual study of real reloads per family —
+  manual of arms, stage order, timing — reference study ONLY; no footage/audio/assets
+  copied; original animation recreates the stages):
+  - MAGAZINE: Mag release + drop -> Fresh mag indexed -> Seat + pull-test -> Bolt release.
+  - CYLINDER: Cylinder out -> Ejector strike -> Speedloader in -> Cylinder closed.
+  - BOLT: Bolt lift + back -> Fresh mag/round -> Bolt forward -> Handle down, locked.
+  - LEVER: Lever down, eject -> Gate-load tube -> Lever up, chamber -> Locked.
+  - PUMP: Chamber shell -> Tube shell-by-shell -> Pump forward -> Ready.
+  - BOW: Nock arrow -> Draw -> Anchor -> Loose. LAUNCHER: Assemble round -> Insert +
+    twist lock -> Cock + safety off -> Ready. BELT: Feed cover open -> Belt in tray ->
+    Cover closed -> Charge handle. ENERGY: Cell out -> swap -> in -> Charged.
+    MELEE: Grip -> Swing -> Recover -> Ready. Musket-class: prime pan, powder+ball,
+    ramrod seat, return rod + cock (real 15-30 s scaled for gameplay, see below).
+  Stage timing bounds per family (eject fast/speedloader slow, tube loading dominates,
+  belt lay-in dominates, launcher assembly dominates); stage label shown near gun;
+  stage sounds click/lock at stage boundaries.
+- **Realistic sound + reload time** (`WeaponRealism`): per-weapon sound character matched
+  to real type/calibre/action, original synthesis only (no copied recordings, incl. no
+  audio extracted from reference videos — character/stage timing studied, audio recreated).
+  New synthesized families: revolver crack, bolt deep boom, suppressed thump, musket
+  rolling boom, crossbow clack, plus pistol/shotgun/sniper/heavy/auto/laser/plasma/rail/
+  freeze/flame/bow/slash/taser/throw/launch; pitch by calibre (heavy/anti-materiel and
+  musket lowest, pistol/SMG higher). Reload durations = realistic family times: pistol
+  1.8 s, revolver 3.4 s (speedloader), derringer 2.8 s, SMG 2.2 s, rifle 2.4 s, battle/
+  lever/hunting/air 2.8 s, bolt sniper/anti-materiel 3.4 s, other snipers 2.7 s, pump/
+  lever/sawed/slug shotgun 4.6 s shell-by-shell, double barrel 2.7 s, belt LMG 5.8 s,
+  minigun/gatling/HMG 7.0 s, launcher 4.2 s, mortar 5.0 s, missile/ATGM/MANPADS 5.5 s,
+  crossbow 3.6 s, bow/slingshot/blowgun/atlatl/harpoon 1.6 s, throwables 1.1 s, future
+  cell 2.0 s, historical 3.0 s, musket 6.0 s / flintlock-class 5.0 s (scaled down from
+  real 15-30 s black-powder loading for gameplay — stated honestly). Balance compensated
+  by generous magazines/reserves/damage/kill-refill; TTK tests pass.
+  Honest wording: realistic approximation, original synthesis not recordings, animation
+  follows the manual of arms for the full reload duration — not motion capture.
+- **Tests:** 4,689 JVM checks pass, 0 fail; no-dead-options 187 actions, none missing.
+  New coverage: viewpoint math, visible STATE sync/back-compat, grenade arc/bounce,
+  shield alpha, emotes, killcam ring, history cap, achievements, animation families/
+  stages/poses/interrupt, realism reload/sound/pitch for all 123, QR decode roundtrip.
+- **Roadmap (no dead buttons):** online spectator (needs multi-subscriber relay),
+  teammate revive in true team modes, more than 2 online humans, TURN fallback,
+  ML-Kit pose, ARCore anchoring/depth, fuller Bangla strings.
+- **UNTESTED on real phones:** live opponent room + dual camera + surround gaps,
+  walk-around turning/walking viewpoint + step detection + gyro drift + hit registration
+  from walked viewpoint, lobby player-count/ready/host-start, voice chat consent/mute/
+  quality, QR camera scan on a real profile QR, shield/grenade/weapon/reload/muzzle/
+  crouch/peek/decoy/emote visibility on both phones, reload animation/sound/timing
+  realism per family, switch/throw/shield/hit/death/victory feel, spectator/killcam/
+  history/achievements, name sync + chat delivery, update v2.3->v2.5 data preservation,
+  UI/HUD overlap, FPS, battery/thermal, Night Mode/torch. Nothing claimed fixed until
+  Shahriar confirms on his iQOO Neo10 (+ second phone for online paths).
+
+---
+## v2.4 skills used (named proof)
 `gamedev-game-ui-ux`, `ui-ux-pro-max`, `ui_design_impeccable`, `mobile-design-android`
 (HUD declutter/MORE cluster, lobby, overlap audits); `gamedev-camera-systems`,
 `gamedev-godot-multiplayer` (camera/lobby patterns); `android-emulator-testing`,

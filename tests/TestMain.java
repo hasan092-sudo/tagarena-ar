@@ -6,7 +6,7 @@ public class TestMain{
   static void near(String name,double a,double b,double eps){check(name+" ("+a+"~"+b+")",Math.abs(a-b)<=eps);}
   public static void main(String[] args){
     // weapons
-    check("111 weapons (100+)",Weapons.ALL.size()==111&&Weapons.ALL.size()>100);
+    check("123 weapons (100+)",Weapons.ALL.size()==123&&Weapons.ALL.size()>100);
     Set<String> ids=new HashSet<String>();for(Weapons.W w:Weapons.ALL)ids.add(w.id);
     check("unique weapon ids",ids.size()==Weapons.ALL.size());
     check("missile homing+splash",Weapons.byId("missile").kind==Weapons.Kind.HOMING&&Weapons.byId("missile").splash>150);
@@ -381,15 +381,15 @@ public class TestMain{
       &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
     check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
       &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
-    check("current version is 2.4.0",UpdateLogic.CURRENT_VERSION.equals("2.4.0"));
-    String ghJson="{\"tag_name\":\"v2.5.0\",\"name\":\"TagArena AR v2.5.0\","
-      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.5.0\","
+    check("current version is 2.5.0",UpdateLogic.CURRENT_VERSION.equals("2.5.0"));
+    String ghJson="{\"tag_name\":\"v2.6.0\",\"name\":\"TagArena AR v2.6.0\","
+      +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.6.0\","
       +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
       +"\"assets\":[{\"name\":\"notes.txt\",\"size\":10,\"browser_download_url\":\"https://x/notes.txt\"},"
       +"{\"name\":\"TagArenaAR-v2.2.apk\",\"size\":234567,\"browser_download_url\":"
-      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.5.0/TagArenaAR-v2.2.apk\"}]}";
+      +"\"https://github.com/hasan092-sudo/tagarena-ar/releases/download/v2.6.0/TagArenaAR-v2.2.apk\"}]}";
     UpdateLogic.Release rel=UpdateLogic.parseLatest(ghJson);
-    check("github release parsed",rel!=null&&rel.version().equals("2.5.0")
+    check("github release parsed",rel!=null&&rel.version().equals("2.6.0")
       &&rel.apkUrl.endsWith("TagArenaAR-v2.2.apk")&&rel.apkSize==234567
       &&rel.notes.contains("Better UI")&&UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION));
     check("github no-apk rejected",UpdateLogic.parseLatest("{\"tag_name\":\"v9.0.0\",\"assets\":[]}")==null);
@@ -529,7 +529,7 @@ public class TestMain{
       &&qr[0][qr.length-1]&&qr[qr.length-1][0]&&!qr[1][1]&&qr[2][2]);
     check("qr timing + dark module",qr[6][8]&&!qr[6][9]&&qr[qr.length-8][8]);
     boolean[][] qr2=QrCode.encode(pcode2);
-    boolean same=true;for(int y=0;y<qr.length;y++)for(int x=0;x<qr.length;x++)if(qr[y][x]!=qr2[y][x])same=false;
+    boolean same=true;for(int y=0;y<qr.length;y++)for(int x=0;x<qr.length;x++)if(qr2[y][x]!=qr[y][x])same=false;
     check("qr deterministic",same);
     check("qr too long rejected",QrCode.encode(new String(new char[300]).replace('\0','x'))==null);
     check("menu has chat, profile has qr",
@@ -590,7 +590,7 @@ public class TestMain{
     // bottom-nav UPDATE label readable at every aspect (shrink rule estimate)
     for(float aspect:aspects){
       float cardWU=0.125f*aspect*100f,size=Math.min(3.4f,9.5f*0.34f);
-      float tw="UPDATE v2.4.0".length()*0.58f*size;
+      float tw="UPDATE v2.5.0".length()*0.58f*size;
       if(tw>cardWU*0.92f)size*=cardWU*0.92f/tw;
       check("update label fits readable @"+aspect,size>=2.0f);}
 
@@ -624,8 +624,8 @@ public class TestMain{
     check("opponent dedupe 1v1",ProfileSocial.dedupeOpponentName("hasan","Hasan").equals("Hasan (2)")
       &&ProfileSocial.dedupeOpponentName("hasan","Rahim").equals("Rahim")
       &&ProfileSocial.dedupeOpponentName("hasan","").equals("Opponent"));
-    check("version 2.4.0 for update check",UpdateLogic.CURRENT_VERSION.equals("2.4.0")
-      &&UpdateLogic.isNewer("v2.4.0","2.2.0")&&UpdateLogic.isNewer("v2.4.0","2.2.1"));
+    check("version 2.5.0 for update check",UpdateLogic.CURRENT_VERSION.equals("2.5.0")
+      &&UpdateLogic.isNewer("v2.5.0","2.3.0")&&UpdateLogic.isNewer("v2.5.0","2.4.0"));
 
     // ---- v2.4 lobby state machine ----
     MatchLobby lb=new MatchLobby();
@@ -784,8 +784,8 @@ public class TestMain{
       &&Weapons.filter("SNIPERS","").size()==Weapons.countIn("SNIPERS")
       &&Weapons.filter("ALL","zzzznope").isEmpty()
       &&Weapons.filter("MELEE","sword").size()>=1);
-    check("paging covers arsenal",UiLayout.weaponPages(Weapons.ALL.size())==10
-      &&UiLayout.weaponPage(Weapons.ALL,9).size()==3
+    check("paging covers arsenal",UiLayout.weaponPages(Weapons.ALL.size())==11
+      &&UiLayout.weaponPage(Weapons.ALL,10).size()==3
       &&UiLayout.weaponPage(Weapons.ALL,99).size()==3);
     Set<String> kinds=new HashSet<String>(),effects=new HashSet<String>();
     for(Weapons.W w:Weapons.ALL){kinds.add(w.kind.name());effects.add(w.effect);}
@@ -807,9 +807,9 @@ public class TestMain{
     boolean refillAll=true;
     for(int i=0;i<Weapons.ALL.size();i++){Weapons.W w=Weapons.ALL.get(i);
       if(allMag[i]!=w.mag||allRes[i]<w.reserve)refillAll=false;}
-    check("kill-refill covers all 111 weapons",refillAll);
-    check("clampIdx guards saved loadout",GameLogic.clampIdx(999,111)==110
-      &&GameLogic.clampIdx(-3,111)==0&&GameLogic.clampIdx(3,111)==3);
+    check("kill-refill covers all 123 weapons",refillAll);
+    check("clampIdx guards saved loadout",GameLogic.clampIdx(999,123)==122
+      &&GameLogic.clampIdx(-3,123)==0&&GameLogic.clampIdx(3,111)==3);
     // browser layout: cats/tools/cards never overlap, on-screen at all aspects
     List<UiLayout.Btn> browser=new ArrayList<UiLayout.Btn>();
     browser.addAll(UiLayout.weaponCats());browser.addAll(UiLayout.weaponTools());
@@ -820,6 +820,189 @@ public class TestMain{
       for(UiLayout.Btn o:browser)if(o!=b
         &&b.x<o.x+o.w-0.001f&&o.x<b.x+b.w-0.001f&&b.y<o.y+o.h-0.001f&&o.y<b.y+b.h-0.001f)browserOk=false;}
     check("weapon browser zero overlap/on-screen",browserOk);
+    // ---- v2.5 walk-around viewpoint ----
+    ViewpointLogic vp=new ViewpointLogic();
+    check("walk default on/normal",vp.enabled&&vp.sensIdx==1&&vp.sens()==1f);
+    check("walk identity at centre",vp.viewX(0.5f,12)==0.5f&&vp.viewY(0.46f,12)==0.46f
+      &&vp.panX()==0&&vp.zoom()==1f&&vp.effDepth(12)==12);
+    vp.onGyro(0.005f,0f,1f); // below deadzone: no drift
+    check("walk gyro deadzone",vp.headingDeg==0);
+    vp.onGyro((float)Math.toRadians(30),0f,1f);for(int i=0;i<20;i++)vp.update(0.05f);
+    check("walk turn right heading+30",Math.abs(vp.headingDeg-30)<0.01&&vp.sHeading>25);
+    check("walk turn shifts view left",vp.viewX(0.5f,12)<0.5f&&vp.panX()>0);
+    vp.recentre();
+    check("walk recentre resets",vp.headingDeg==0&&vp.posX==0&&vp.posZ==0&&vp.steps==0
+      &&vp.viewX(0.5f,12)==0.5f&&vp.panX()==0);
+    for(int i=0;i<4;i++)vp.onStep();for(int i=0;i<20;i++)vp.update(0.05f); // walk forward
+    check("walk steps forward posZ",vp.steps==4&&Math.abs(vp.posZ-2.6f)<0.01&&Math.abs(vp.posX)<0.001);
+    check("walk forward zooms in",vp.zoom()>1.1f&&vp.effDepth(12)<12&&vp.scale(12)>1f);
+    check("walk radius clamped",vp.radiusM()<=ViewpointLogic.MAX_RADIUS_M+0.001f);
+    for(int i=0;i<20;i++)vp.onStep();
+    check("walk radius hard clamp",Math.hypot(vp.posX,vp.posZ)<=ViewpointLogic.MAX_RADIUS_M+0.001f);
+    vp.recentre();vp.headingDeg=90;vp.onStep();vp.onStep();for(int i=0;i<20;i++)vp.update(0.05f); // sideways
+    check("walk sideways posX",vp.posX>1.2f&&Math.abs(vp.posZ)<0.01);
+    float nearShift=Math.abs(vp.viewX(0.5f,5)-0.5f),farShift=Math.abs(vp.viewX(0.5f,20)-0.5f);
+    check("walk parallax near>far",nearShift>farShift&&farShift>0);
+    check("walk pan clamped",Math.abs(vp.panX())<=1f);
+    // hit-zone transform: crosshair on transformed centre hits, old centre misses
+    vp.recentre();vp.headingDeg=120;for(int i=0;i<20;i++)vp.update(0.05f);
+    float hx=vp.viewX(0.5f,12),hy=vp.viewY(0.46f,12);
+    check("walk hit at transformed centre",
+      GameLogic.hitTest(hx,hy,hx,hy,vp.effDepth(12),16f/9f,1f,0f)>0);
+    check("walk hit misses untransformed centre",
+      GameLogic.hitTest(0.5f,0.46f,hx,hy,vp.effDepth(12),16f/9f,1f,0f)==0);
+    // sensitivity picker factors
+    ViewpointLogic lo=new ViewpointLogic();lo.setSensIdx(0);
+    ViewpointLogic hi=new ViewpointLogic();hi.setSensIdx(2);
+    lo.onGyro((float)Math.toRadians(30),0f,1f);hi.onGyro((float)Math.toRadians(30),0f,1f);
+    check("walk sensitivity scales heading",Math.abs(lo.headingDeg-15)<0.01
+      &&Math.abs(hi.headingDeg-48)<0.01&&lo.sensName().equals("LOW")&&hi.sensName().equals("HIGH"));
+    ViewpointLogic lo2=new ViewpointLogic();lo2.setSensIdx(0);lo2.onStep();
+    ViewpointLogic hi2=new ViewpointLogic();hi2.setSensIdx(2);hi2.onStep();
+    check("walk sensitivity scales stride",hi2.posZ>lo2.posZ*3);
+    hi.setSensIdx(99);check("walk sens idx clamped",hi.sensIdx==2);
+    // toggle off: identity transform, sensors ignored
+    vp.setEnabled(false);float hBefore=vp.headingDeg;vp.onGyro(1f,0f,1f);vp.onStep();
+    check("walk off identity+ignored",vp.viewX(0.3f,8)==0.3f&&vp.panX()==0&&vp.zoom()==1f
+      &&vp.headingDeg==hBefore&&vp.statusLine().contains("OFF"));
+    vp.setEnabled(true);
+    check("walk on resumes",vp.viewX(0.5f,12)!=0.5f);
+    // step detector: still = no steps, footfall peaks = steps, refractory works
+    ViewpointLogic sd=new ViewpointLogic();long t0=100000;
+    boolean stillSteps=false;
+    for(int i=0;i<50;i++)if(sd.feedAccel(9.81f,t0+i*60))stillSteps=true;
+    check("walk still no steps",!stillSteps&&sd.steps==0);
+    int detected=0;
+    for(int s2=0;s2<5;s2++){long base=t0+10000+s2*600;
+      if(sd.feedAccel(12.6f,base))detected++;
+      sd.feedAccel(12.4f,base+80);            // same footfall: refractory/re-arm
+      sd.feedAccel(9.7f,base+200);sd.feedAccel(9.8f,base+320);}
+    check("walk detector counts footfalls",detected==5&&sd.steps==5);
+    check("walk detector moves viewpoint",sd.posZ>2.9f);
+    // smoothing frame-rate independence (camera-systems rule)
+    ViewpointLogic a=new ViewpointLogic(),b=new ViewpointLogic();
+    a.headingDeg=60;b.headingDeg=60;
+    for(int i=0;i<30;i++)a.update(1f/30f);
+    for(int i=0;i<144;i++)b.update(1f/144f);
+    check("walk smoothing fps-independent",Math.abs(a.sHeading-b.sHeading)<1.5f);
+    // pitch clamp + sensors only in live match
+    ViewpointLogic pc=new ViewpointLogic();pc.onGyro(0f,5f,1f);
+    check("walk pitch clamped",pc.pitchDeg<=35f);
+    check("walk sensors gating",ViewpointLogic.sensorsShouldRun(true,true,true)
+      &&!ViewpointLogic.sensorsShouldRun(true,false,true)
+      &&!ViewpointLogic.sensorsShouldRun(true,true,false)
+      &&!ViewpointLogic.sensorsShouldRun(false,true,true));
+    check("walk honest+safety strings",ViewpointLogic.HONEST_LIMIT.contains("cannot see behind")
+      &&ViewpointLogic.SAFETY.contains("REAL surroundings"));
+    // independent viewpoints (mine vs his) do not share state
+    ViewpointLogic mine=new ViewpointLogic(),his=new ViewpointLogic();
+    mine.onStep();mine.headingDeg=45;
+    check("walk viewpoints independent",his.steps==0&&his.headingDeg==0&&his.posZ==0);
+    // ---- v2.5 visible actions + completeness + animation + realism ----
+    String st=VisibleLogic.encodeState(0.5f,-0.2f,420,50,80,true,true,17,true,true,true);
+    VisibleLogic.RemoteState rs=VisibleLogic.parseState(st.split("\\|"));
+    check("visible state sync roundtrip",rs!=null&&rs.weaponIdx==17&&rs.reloading
+      &&rs.crouch&&rs.cover&&rs.peek&&rs.decoy&&rs.shieldHp==80&&rs.hp==420);
+    VisibleLogic.RemoteState oldSt=VisibleLogic.parseState(
+      "STATE|0.1|0.2|500|0|0|0|1".split("\\|"));
+    check("visible state backward compatible",oldSt!=null&&oldSt.crouch
+      &&oldSt.weaponIdx==-1&&!oldSt.reloading);
+    check("visible state garbage rejected",VisibleLogic.parseState(null)==null
+      &&VisibleLogic.parseState("X|1|2".split("\\|"))==null);
+    check("grenade arc peak+bounce",VisibleLogic.grenadeArc(0)==0
+      &&VisibleLogic.grenadeArc(0.4f)>0.99f&&VisibleLogic.grenadeArc(0.8f)==0
+      &&VisibleLogic.grenadeArc(0.9f)>0.3f&&VisibleLogic.grenadeBounced(0.85f)
+      &&!VisibleLogic.grenadeBounced(0.5f));
+    check("shield bubble visible alpha",VisibleLogic.shieldAlpha(100,100,0)>100
+      &&VisibleLogic.shieldAlpha(0,100,0)==0
+      &&VisibleLogic.shieldFrac(50,100)==0.5f);
+    check("emotes",VisibleLogic.EMOTES.length==8
+      &&VisibleLogic.emoteText(0).equals("GG!")&&VisibleLogic.emoteText(99).length()>0);
+    VisibleLogic.Killcam kc=new VisibleLogic.Killcam();
+    for(int i=0;i<50;i++)kc.record(i*100,i/50f,0.5f,500-i*10,
+      new float[]{0.5f},new float[]{0.46f},new float[]{400},3);
+    check("killcam ring capped+replay",kc.snaps.size()==40&&kc.hasReplay()
+      &&kc.at(0)!=null&&kc.at(0.99f)!=null&&kc.at(1.5f)!=null);
+    kc.markKill("Rahim","Sniper Rifle");
+    check("killcam killer",kc.killerName.equals("Rahim")&&kc.killerWeapon.contains("Sniper"));
+    String hist="";
+    for(int i=0;i<15;i++)hist=VisibleLogic.addHistory(hist,
+      VisibleLogic.historyEntry(i%2==0,5,2,"Duel","Friend"+i,i));
+    check("match history capped 10",VisibleLogic.parseHistory(hist).size()==10
+      &&VisibleLogic.historyLine(VisibleLogic.parseHistory(hist).get(0)).contains("tags"));
+    check("achievements",VisibleLogic.achievements(0,0,0,0,0,0).isEmpty()
+      &&VisibleLogic.achievements(20,10,200,7,100,60).size()>=6);
+    // animation families + stages + poses
+    check("anim families",AnimLogic.family("revolver","PISTOLS","HITSCAN")==AnimLogic.Family.CYLINDER
+      &&AnimLogic.family("bolt_sniper","SNIPERS","HITSCAN")==AnimLogic.Family.BOLT
+      &&AnimLogic.family("lever_shotgun","SHOTGUNS","PELLET")==AnimLogic.Family.LEVER
+      &&AnimLogic.family("pump_shotgun","SHOTGUNS","PELLET")==AnimLogic.Family.PUMP
+      &&AnimLogic.family("longbow","HISTORICAL","PROJECTILE")==AnimLogic.Family.BOW
+      &&AnimLogic.family("rpg","LAUNCHERS","PROJECTILE")==AnimLogic.Family.LAUNCHER
+      &&AnimLogic.family("lmg","HEAVY","HITSCAN")==AnimLogic.Family.BELT
+      &&AnimLogic.family("plasma_rifle","FUTURE","BEAM")==AnimLogic.Family.ENERGY
+      &&AnimLogic.family("katana","MELEE","MELEE")==AnimLogic.Family.MELEE
+      &&AnimLogic.family("ar","RIFLES","HITSCAN")==AnimLogic.Family.MAGAZINE);
+    check("anim reload stages",AnimLogic.reloadStage(0)==0&&AnimLogic.reloadStage(0.4f)==1
+      &&AnimLogic.reloadStage(0.7f)==2&&AnimLogic.reloadStage(1f)==3
+      &&AnimLogic.reloadStageName(AnimLogic.Family.CYLINDER,0).contains("Cylinder")
+      &&AnimLogic.reloadStageName(AnimLogic.Family.BOW,1).contains("Draw"));
+    float[] poseMid=AnimLogic.reloadPose(AnimLogic.Family.MAGAZINE,0.45f);
+    float[] poseEnd=AnimLogic.reloadPose(AnimLogic.Family.MAGAZINE,1f);
+    check("anim mag out then in",poseMid[2]>0.9f&&poseEnd[2]<0.05f&&poseEnd[0]<0.1f);
+    float[] boltMid=AnimLogic.reloadPose(AnimLogic.Family.BOLT,0.45f);
+    check("anim bolt cycles",boltMid[3]>0.9f
+      &&AnimLogic.reloadPose(AnimLogic.Family.BOLT,1f)[3]<0.05f);
+    check("anim sound stages",AnimLogic.soundStage(0)==0&&AnimLogic.soundStage(0.35f)==1
+      &&AnimLogic.soundStage(0.7f)==2&&AnimLogic.soundStage(1f)==3);
+    check("anim switch holster/draw",AnimLogic.switchDrop(0)==0
+      &&AnimLogic.switchDrop(0.5f)>0.95f&&AnimLogic.switchDrop(1f)==0);
+    check("anim throw swing",AnimLogic.throwSwing(0)==0&&AnimLogic.throwSwing(0.4f)==-1f
+      &&AnimLogic.throwSwing(1f)==1f);
+    check("anim shield deploy",AnimLogic.shieldDeployScale(0)==0
+      &&AnimLogic.shieldDeployScale(1f)>0.95f);
+    check("anim ads blend",AnimLogic.adsBlend(0,true,1f)>0.99f
+      &&AnimLogic.adsBlend(1,false,1f)<0.01f);
+    check("anim recoil decay",AnimLogic.recoilDecay(1f,0.5f)<0.05f
+      &&AnimLogic.recoilKick(16)==1f);
+    check("anim hit/death/victory",AnimLogic.hitFlinch(175)>0.9f&&AnimLogic.hitFlinch(999)==0
+      &&AnimLogic.deathFall(900)==1f&&AnimLogic.victoryBounce(0)==0);
+    check("anim interrupt rule",AnimLogic.reloadCancelledBySwitch());
+    // realism: every weapon reload matches table, sound matched, pitch sane
+    boolean reloadAll=true,soundAll=true,pitchAll=true;
+    java.util.Set<String> sounds=new java.util.HashSet<String>();
+    for(Weapons.W w:Weapons.ALL){
+      if(!WeaponRealism.reloadMatches(w))reloadAll=false;
+      String sn=WeaponRealism.soundName(w);sounds.add(sn);
+      if(sn==null||sn.length()==0)soundAll=false;
+      float pi=WeaponRealism.pitch(w);if(pi<0.6f||pi>1.3f)pitchAll=false;}
+    check("realism reload all 123 match",reloadAll);
+    check("realism sounds distinct families",soundAll&&sounds.size()>=12
+      &&sounds.contains("revolver")&&sounds.contains("musket")
+      &&sounds.contains("suppressed")&&sounds.contains("crossbow")&&sounds.contains("bolt"));
+    check("realism pitch by calibre",pitchAll
+      &&WeaponRealism.pitch(Weapons.byId("hmg"))<WeaponRealism.pitch(Weapons.byId("micro_smg")));
+    check("realism reload ordering",Weapons.byId("pistol").reloadSec
+        <Weapons.byId("revolver").reloadSec
+      &&Weapons.byId("ar").reloadSec<Weapons.byId("lmg").reloadSec
+      &&Weapons.byId("musket").reloadSec>Weapons.byId("bolt_sniper").reloadSec
+      &&Weapons.byId("pump_shotgun").reloadSec>Weapons.byId("auto_shotgun").reloadSec);
+    // QR decode roundtrip with ZXing (in-game scanner engine)
+    try{
+      boolean[][] qr3=QrCode.encode("TA-PROFILE-TEST-123");
+      int scale=6,quiet=4,dim=(qr3.length+quiet*2)*scale;
+      byte[] lum=new byte[dim*dim];
+      java.util.Arrays.fill(lum,(byte)255);
+      for(int y=0;y<qr3.length;y++)for(int x=0;x<qr3.length;x++)if(qr3[y][x])
+        for(int dy=0;dy<scale;dy++)for(int dx=0;dx<scale;dx++)
+          lum[((y+quiet)*scale+dy)*dim+(x+quiet)*scale+dx]=0;
+      com.google.zxing.PlanarYUVLuminanceSource src=
+        new com.google.zxing.PlanarYUVLuminanceSource(lum,dim,dim,0,0,dim,dim,false);
+      String decoded=new com.google.zxing.qrcode.QRCodeReader().decode(
+        new com.google.zxing.BinaryBitmap(
+          new com.google.zxing.common.HybridBinarizer(src))).getText();
+      check("qr scan decode roundtrip","TA-PROFILE-TEST-123".equals(decoded));
+    }catch(Exception e){check("qr scan decode roundtrip ("+e+")",false);}
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }
