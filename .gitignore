@@ -1,0 +1,6 @@
+*.keystore
+*.apk
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*
+build/
+out/
