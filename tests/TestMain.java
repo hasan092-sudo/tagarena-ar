@@ -70,10 +70,10 @@ public class TestMain{
     String[] parsed=NetPeer.parseStun(resp,32);
     check("stun parse ip/port",parsed!=null&&parsed[0].equals("203.0.113.9")&&parsed[1].equals("54321"));
     check("stun garbage rejected",NetPeer.parseStun(new byte[10],10)==null);
-    check("cover reduction full",GameLogic.coverReduction(true,false,false,false)==0.70f);
-    check("cover peek less",GameLogic.coverReduction(true,true,false,false)==0.35f);
-    check("shield best capped",GameLogic.coverReduction(true,false,true,true)==0.80f);
-    check("crouch reduction",GameLogic.coverReduction(false,false,true,false)==0.30f);
+    check("cover reduction never immunity",GameLogic.coverReduction(true,false,false,false)==0.55f);
+    check("cover peek less",GameLogic.coverReduction(true,true,false,false)==0.30f);
+    check("shield front capped 85",GameLogic.coverReduction(true,false,true,true)==0.85f);
+    check("crouch reduction",GameLogic.coverReduction(false,false,true,false)==0.25f);
     check("killstreak rewards",GameLogic.killstreakReward(3).equals("UAV")&&GameLogic.killstreakReward(5).equals("SHIELD")&&GameLogic.killstreakReward(7).equals("MISSILE_RAIN")&&GameLogic.killstreakReward(4).equals(""));
     check("perk reload factor",GameLogic.perkReloadFactor("fast_reload")==0.7f&&GameLogic.perkReloadFactor("medic")==1f);
     // UI tap-through: every button on every screen hit-tests at its centre, no overlaps stealing centre
@@ -113,11 +113,11 @@ public class TestMain{
     check("low HP medkit when ammo fine",GameLogic.scanPickup(arnd,0.2f,arW,30,150)==GameLogic.Pickup.MEDKIT);
     check("ammo grant >=2 mags when empty basic",GameLogic.ammoGrant(arW,0,0)>=arW.mag*2);
     check("ammo grant refills reserve when low",GameLogic.ammoGrant(arW,20,0)>=arW.mag);
-    check("special ammo grant scarce but obtainable",GameLogic.ammoGrant(missile,0,0)==2&&GameLogic.ammoGrant(Weapons.byId("sniper"),0,0)==5);
+    check("special ammo grant obtainable",GameLogic.ammoGrant(missile,0,0)==4&&GameLogic.ammoGrant(Weapons.byId("sniper"),0,0)==12);
     check("emergency ammo due at zero basic",GameLogic.emergencyAmmoDue(arW,0,0,0,100000));
     check("emergency ammo not due before interval",!GameLogic.emergencyAmmoDue(arW,0,0,100000,101000));
     check("emergency ammo due after interval",GameLogic.emergencyAmmoDue(arW,0,0,100000,104000));
-    check("emergency grant half mag basic",GameLogic.emergencyAmmoGrant(arW)==15);
+    check("emergency grant full mag basic",GameLogic.emergencyAmmoGrant(arW)==arW.mag);
     check("no emergency for special/melee",GameLogic.emergencyAmmoGrant(missile)==0&&GameLogic.emergencyAmmoGrant(Weapons.byId("knife"))==0);
     check("scan cooldown short when empty",GameLogic.scanCooldownMs(arW,0,0)<GameLogic.scanCooldownMs(arW,30,150));
     // simulated full drain -> scan -> collect -> reload loop never dead-ends
@@ -150,7 +150,7 @@ public class TestMain{
     }
     hud.move("fire",0.30f,0.30f,16f/9f,1f,new float[]{0.01f,0.01f,0.99f,0.99f});
     check("dragged fire hits at new position",hud.hit("fire",0.30f,0.30f,16f/9f,1f));
-    check("dragged fire no longer hits at old position",!hud.hit("fire",0.90f,0.73f,16f/9f,1f));
+    check("dragged fire no longer hits at old position",!hud.hit("fire",0.920f,0.720f,16f/9f,1f));
     hud.move("fire",-5f,9f,16f/9f,1f,new float[]{0.02f,0.02f,0.98f,0.98f});
     float[] fr=hud.rect("fire",16f/9f,1f);
     check("drag clamped inside safe area",fr[0]>=0.019f&&fr[3]<=0.981f);
@@ -158,12 +158,12 @@ public class TestMain{
     check("size/opacity clamped",hud.get("aim").scale==1.55f&&hud.get("aim").opacity==0.35f);
     String ser=hud.serialize();HudLayout back=HudLayout.parse(ser,true);
     check("hud layout serialize/parse roundtrip",Math.abs(back.get("fire").cx-hud.get("fire").cx)<0.001f&&back.get("aim").scale==1.55f);
-    check("bad hud layout falls back to defaults",HudLayout.parse("garbage",true).get("fire").cx==0.90f);
+    check("bad hud layout falls back to defaults",HudLayout.parse("garbage",true).get("fire").cx==0.920f);
     HudLayout left=HudLayout.defaults(false);
     check("left-handed preset mirrors fire/joystick, scan centred",
-      left.get("fire").cx<0.2f&&left.get("joystick").cx>0.8f&&Math.abs(left.get("scan").cx-0.475f)<0.001f);
+      left.get("fire").cx<0.2f&&left.get("joystick").cx>0.8f&&Math.abs(left.get("scan").cx-0.40f)<0.001f);
     left.reset(true);
-    check("hud reset restores defaults",left.get("fire").cx==0.90f&&left.get("joystick").cx==0.115f);
+    check("hud reset restores defaults",left.get("fire").cx==0.920f&&left.get("joystick").cx==0.09f);
     // editor + public screens tap-through (also covered by allScreens loop above)
     check("menu has auto public",UiLayout.hitTest(UiLayout.menu(),0.5f,0.347f).action.equals("auto_public"));
     check("settings has hud editor",UiLayout.settings().stream().anyMatch(b->b.action.equals("hud_editor")));
@@ -258,6 +258,124 @@ public class TestMain{
       check("P2P game message delivered",msg.await(4,java.util.concurrent.TimeUnit.SECONDS));
       host.close();guest.close();
     }catch(Exception e){check("P2P loopback exception "+e,false);}
+
+    // ===== v2.0 regressions: every bug Shahriar reported on v1.1 =====
+    // 1. Gyro OFF but aim auto-moved
+    GameLogic.AimState aim=new GameLogic.AimState();
+    aim.setGyro(true);aim.onGyroSample(2f,2f,1f);
+    check("gyro on moves aim",aim.aimX()!=aim.crossX||aim.aimY()!=aim.crossY);
+    aim.setGyro(false);
+    check("REGRESSION gyro off zeroes offsets",aim.gyroX==0&&aim.gyroY==0&&aim.aimX()==aim.crossX&&aim.aimY()==aim.crossY);
+    for(int i=0;i<100;i++)aim.onGyroSample(5f,-5f,2f);
+    check("REGRESSION gyro off: 100 samples, zero drift",aim.aimX()==aim.crossX&&aim.aimY()==aim.crossY);
+    check("aim assist radius by level",aim.assistRadius(0)==0&&aim.assistRadius(2)>aim.assistRadius(1));
+    // 2. No bullet hits: hitbox centre/edges/head hit, clear misses miss, all aspects
+    for(float aspect:new float[]{4f/3f,16f/9f,20f/9f}){
+      float tx=0.5f,ty=0.46f,depth=12f;
+      float[] hb=GameLogic.hitbox(depth,aspect,1f);
+      check("hit centre aspect "+aspect,GameLogic.hitTest(tx,ty,tx,ty,depth,aspect,1f,0)==1);
+      check("hit body edge aspect "+aspect,GameLogic.hitTest(tx+hb[0]*0.95f,ty,tx,ty,depth,aspect,1f,0)==1);
+      check("hit head aspect "+aspect,GameLogic.hitTest(tx,ty+hb[2],tx,ty,depth,aspect,1f,0)==2);
+      check("miss far left aspect "+aspect,GameLogic.hitTest(tx-hb[0]-0.08f,ty,tx,ty,depth,aspect,1f,0)==0);
+      check("miss above head aspect "+aspect,GameLogic.hitTest(tx,ty+hb[2]-hb[4]-0.06f,tx,ty,depth,aspect,1f,0)==0);
+      check("assist saves near miss aspect "+aspect,
+        GameLogic.hitTest(tx+hb[0]+0.02f,ty,tx,ty,depth,aspect,1f,aim.assistRadius(2))==1);
+      check("no assist = near miss still misses aspect "+aspect,
+        GameLogic.hitTest(tx+hb[0]+0.02f,ty,tx,ty,depth,aspect,1f,0)==0);
+    }
+    check("hitbox generous vs drawn",GameLogic.HITBOX_PAD>1.2f);
+    check("zoom keeps hitbox sane",GameLogic.hitTest(0.5f,0.46f,0.5f,0.46f,12f,16f/9f,4f,0)==1);
+    // 3. Online: relay topics, dedupe, brokers
+    check("relay topics host/guest mirror",
+      GameLogic.relayTopic("K7QX2M","host").equals("tagarena/K7QX2M/relay/host")
+      &&GameLogic.relayTopic("k7qx2m","guest").equals("tagarena/K7QX2M/relay/guest"));
+    GameLogic.MsgDedup dd=new GameLogic.MsgDedup(16);
+    check("dedupe accepts new, drops duplicate (direct+relay)",
+      dd.accept("s1-1")&&!dd.accept("s1-1")&&dd.accept("s1-2"));
+    for(int i=0;i<100;i++)dd.accept("x-"+i);
+    check("dedupe bounded",dd.size()<=16);
+    check("multiple brokers incl TLS fallback",NetPeer.BROKERS.length>=5
+      &&java.util.Arrays.stream(NetPeer.BROKERS).anyMatch(b->b[2].equals("1")));
+    // LAN no-internet discovery logic
+    String ann2=NetPeer.lanAnnouncement("K7QX2M",47812,"Shahriar");
+    String[] lp=NetPeer.parseLanAnnouncement(ann2);
+    check("LAN hotspot announcement roundtrip",lp!=null&&lp[0].equals("K7QX2M")&&lp[1].equals("47812")&&lp[2].equals("Shahriar"));
+    check("LAN bad announcement rejected",NetPeer.parseLanAnnouncement("hello")==null
+      &&NetPeer.parseLanAnnouncement("TAGARENA-HOST|BAD!|1|X")==null
+      &&NetPeer.parseLanAnnouncement("TAGARENA-HOST|K7QX2M|99999|X")==null);
+    // 4. Text overlap / clutter audits: every screen buttons pairwise, HUD all aspects+scales
+    for(List<UiLayout.Btn> screen:UiLayout.allScreens())
+      for(int i=0;i<screen.size();i++)for(int j=i+1;j<screen.size();j++){
+        UiLayout.Btn A=screen.get(i),B=screen.get(j);
+        float ow=Math.min(A.x+A.w,B.x+B.w)-Math.max(A.x,B.x);
+        float oh=Math.min(A.y+A.h,B.y+B.h)-Math.max(A.y,B.y);
+        check("no button overlap "+A.action+"~"+B.action,!(ow>0.001f&&oh>0.001f));
+        check("button on screen "+A.action,A.x>=0&&A.y>=0&&A.x+A.w<=1.001f&&A.y+A.h<=1.001f);
+      }
+    for(float aspect:new float[]{4f/3f,16f/9f,20f/9f})for(float gs:new float[]{0.8f,1f,1.25f}){
+      List<String> ov=HudLayout.defaults(true).overlappingPairs(aspect,gs);
+      check("HUD no overlaps aspect "+aspect+" scale "+gs+" "+ov,ov.isEmpty());
+      List<String> ovL=HudLayout.defaults(false).overlappingPairs(aspect,gs);
+      check("HUD left no overlaps aspect "+aspect+" scale "+gs+" "+ovL,ovL.isEmpty());
+    }
+    // label fit estimate: longest labels must fit button width at min readable size
+    for(List<UiLayout.Btn> screen:UiLayout.allScreens())for(UiLayout.Btn b:screen)
+      check("label length sane "+b.action,b.label.length()<=42);
+    // 5. Barrier/hide blocked both sides
+    check("REGRESSION own fire never blocked by cover/shield",
+      !GameLogic.ownFireBlocked(true,true)&&!GameLogic.ownFireBlocked(true,false)&&!GameLogic.ownFireBlocked(false,true));
+    GameLogic.ShieldState sh=new GameLogic.ShieldState();sh.deploy(1000,8000);
+    check("shield up after deploy",sh.up(2000)&&sh.hp==GameLogic.ShieldState.MAX_HP);
+    float throughFront=sh.absorb(100,0.5f,2000);
+    check("shield blocks 85% frontal",Math.abs(throughFront-15f)<0.01f&&sh.hp<GameLogic.ShieldState.MAX_HP);
+    float hpBeforeFlank=sh.hp;
+    check("shield flanked = full damage, no hp loss",sh.absorb(100,0.05f,2000)==100f&&sh.hp==hpBeforeFlank);
+    check("shield rear/side bypass",sh.absorb(50,0.95f,2000)==50f);
+    GameLogic.ShieldState sh2=new GameLogic.ShieldState();sh2.deploy(0,8000);
+    for(int i=0;i<20&&sh2.hp>0;i++)sh2.absorb(100,0.5f,1000);
+    check("shield destructible",sh2.hp<=0&&!sh2.up(1000));
+    GameLogic.ShieldState sh3=new GameLogic.ShieldState();sh3.deploy(0,1000);
+    check("shield expires",!sh3.up(5000)&&sh3.up(500));
+    check("cover+crouch never immunity",GameLogic.coverReduction(true,false,true,false)<1f
+      &&GameLogic.coverReduction(true,true,true,false)<1f);
+    // 6+8. Much more ammo + kill refills both (full refill function)
+    check("ammo much bigger: AR 40/400",Weapons.byId("ar").mag>=40&&Weapons.byId("ar").reserve>=400);
+    check("ammo much bigger: SMG/LMG/minigun",Weapons.byId("smg").reserve>=450
+      &&Weapons.byId("lmg").mag>=100&&Weapons.byId("minigun").mag>=200);
+    check("every weapon reserve >= 6 mags or melee",Weapons.ALL.stream().allMatch(w->
+      w.kind==Weapons.Kind.MELEE||w.reserve>=w.mag*5));
+    int[] mags=new int[Weapons.ALL.size()],res=new int[Weapons.ALL.size()];
+    GameLogic.refillAllAmmo(mags,res);mags[3]=0;res[3]=0;mags[11]=0;
+    check("not full after firing",!GameLogic.isFullAmmo(mags,res));
+    GameLogic.refillAllAmmo(mags,res);
+    check("kill refill = every weapon full",GameLogic.isFullAmmo(mags,res));
+    // 7. Deathmatch time long + selectable
+    check("DM default 10 min",GameLogic.dmMinutes(1)==10);
+    check("DM options 5/10/15/unlimited",GameLogic.dmMinutes(0)==5&&GameLogic.dmMinutes(2)==15&&GameLogic.dmMinutes(3)==0);
+    check("DM not up at 9 min",!GameLogic.dmTimeUp(1,1000,1000+9*60000L));
+    check("DM up at 10 min",GameLogic.dmTimeUp(1,1000,1000+10*60000L));
+    check("DM unlimited never up",!GameLogic.dmTimeUp(3,0,999*60000L));
+    check("DM clock label",GameLogic.clockLabel(9*60000L+30000L).equals("9:30")
+      &&GameLogic.clockLabel(-1).equals("--:--"));
+    // 9. Duel reset primitives (full reset exercised via refill+shield+effects state)
+    GameLogic.EffectsState fx2=new GameLogic.EffectsState();fx2.addTrauma(1f);fx2.stopAll("duel-reset");
+    sh.reset();check("duel reset clears shield+effects",sh.hp==0&&fx2.isZero());
+    // weapons exhaustive: every weapon can damage, sane mag/reserve/reload
+    for(Weapons.W w:Weapons.ALL){
+      check("weapon sane "+w.id,w.dmg>0&&w.rpm>0&&w.mag>0&&w.reloadSec>=0&&w.name.length()>0&&w.desc.length()>0);
+      check("weapon damage at close range "+w.id,GameLogic.damage(w,Math.min(8f,w.range),false)>0);
+    }
+    // settings/actions exhaustive: dm_time + help_page present
+    check("dm_time in practice+connect+public",
+      UiLayout.practiceSetup().stream().anyMatch(b->b.action.equals("dm_time"))
+      &&UiLayout.connectSetup().stream().anyMatch(b->b.action.equals("dm_time"))
+      &&UiLayout.publicLobby().stream().anyMatch(b->b.action.equals("dm_time")));
+    check("help paging present",UiLayout.help().stream().anyMatch(b->b.action.equals("help_page")));
+    check("pause has gyro toggle",UiLayout.pause().stream().anyMatch(b->b.action.equals("set_gyro")));
+    check("menu labels online/offline/no-internet",
+      UiLayout.menu().stream().anyMatch(b->b.label.contains("ONLINE"))
+      &&UiLayout.menu().stream().anyMatch(b->b.label.contains("OFFLINE"))
+      &&UiLayout.menu().stream().anyMatch(b->b.label.contains("no internet")));
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

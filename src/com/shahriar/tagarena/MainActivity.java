@@ -4,9 +4,10 @@ import android.graphics.*;import android.hardware.*;import android.hardware.came
 import android.media.*;import android.os.*;import android.view.*;import android.widget.*;
 import java.util.*;
 public class MainActivity extends Activity implements SensorEventListener {
-  enum Screen{MENU,PUBLIC,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT,HUD_EDITOR}
-  Screen screen=Screen.MENU; boolean paused=false;
+  enum Screen{SPLASH,MENU,PUBLIC,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT,HUD_EDITOR}
+  Screen screen=Screen.SPLASH; long splashAt=System.currentTimeMillis(); boolean paused=false;
   GameView view; TextureView tex; SharedPreferences prefs;
+  Bitmap logoBmp; boolean logoTried=false;
   // settings
   String playerName="Shahriar"; float sensitivity=1f; boolean fireRight=true,soundOn=true,vibrateOn=true,shakeOn=true,gyroOn=false,personDetect=true;
   int primaryIdx=3,secondaryIdx=0,loadoutSlot=0;
@@ -21,12 +22,14 @@ public class MainActivity extends Activity implements SensorEventListener {
   // cover / streaks / extras
   static class Cover{float x,y,depth;String name;Cover(float x,float y,float d,String n){this.x=x;this.y=y;depth=d;name=n;}}
   List<Cover> covers=new ArrayList<Cover>(); Cover inCover=null;
-  boolean crouch=false; long shieldUntil=0,decoyUntil=0,smokeUntil=0,uavUntil=0,flashScreenUntil=0;
+  boolean crouch=false; long decoyUntil=0,smokeUntil=0,uavUntil=0,flashScreenUntil=0;
+  GameLogic.ShieldState shield=new GameLogic.ShieldState(); float remoteShieldHp=0; boolean remoteCover=false,remoteCrouch=false;
   int shieldsLeft=2,decoysLeft=1,streak=0,bestStreak=0; String grenadeType="frag";
   float pingX=-1,pingY=-1;long pingMarkAt=0; int netPingMs=-1;long lastNetPing=0;
   boolean statsSaved=false;
   // setup choices
   int botCount=2,difficulty=1; String matchType="elim",connectKind="lan"; boolean amHost=false;
+  int dmTimeIdx=1; long dmEndsAt=0,lastNetCheck=0; boolean wasOnline=true; int helpPage=0; long lastActionAt=0; String lastAction=""; boolean connecting=false;
   // net
   NetPeer net; String roomCode="",netStatus="",manualInvite="",manualReply=""; boolean netIsManual=false,rematchMine=false,rematchPeer=false;
   boolean publicMode=false,publicHosting=false; String publicHostId="",publicState=""; long publicStartedAt=0,publicHostSince=0;
@@ -36,7 +39,9 @@ public class MainActivity extends Activity implements SensorEventListener {
   float playerHp=500,playerArmor=0; int grenades=2; long matchStart=0,roundEndAt=0; String roundBanner="";
   int curWeapon=3; int[] magAmmo=new int[Weapons.ALL.size()]; int[] reserveAmmo=new int[Weapons.ALL.size()];
   boolean reloading=false; long reloadEnd=0; double nextShotAt=0; float spinUp=0,charge=0; boolean fireHeld=false,aimHeld=false;
-  float crossX=.5f,crossY=.46f,zoom=1f,lockTime=0; Target locked=null;
+  GameLogic.AimState aim=new GameLogic.AimState(); float zoom=1f,lockTime=0; Target locked=null;
+  static class Tracer{float x1,y1,x2,y2,life;int color;Tracer(float a,float b,float c,float d,int col){x1=a;y1=b;x2=c;y2=d;color=col;life=0.14f;}}
+  List<Tracer> tracers=new ArrayList<Tracer>();
   GameLogic.EffectsState fx=new GameLogic.EffectsState(); int matchGeneration=0;
   float dodgeX=0,dodgeY=0; long lastStateSend=0,lastScanAt=0,scanStart=0,pendingSince=0,lastEmergencyAmmoAt=0; GameLogic.Pickup pendingPickup=null; float pickupX=.5f,pickupY=.8f;
   boolean wheelOpen=false,chatOpen=false; long hitmarkAt=0,damageDirAt=0; float damageDirAng=0; long slashAt=0,muzzleAt=0;
@@ -47,7 +52,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   List<Particle> parts=new ArrayList<Particle>(); List<FloatText> texts=new ArrayList<FloatText>();
   List<String> feed=new ArrayList<String>(); List<Long> feedAt=new ArrayList<Long>();
   Map<Integer,String> pointerRole=new HashMap<Integer,String>(); Map<Integer,float[]> pointerLast=new HashMap<Integer,float[]>();
-  float gyroX=0,gyroY=0; SensorManager sensors; Vibrator vib;
+  SensorManager sensors; Vibrator vib;
   // camera
   CameraDevice cam; CameraCaptureSession camSession; ImageReader reader; HandlerThread camThread; Handler camHandler;
   volatile float personRatio=0,headRatio=0,previewLuma=-1f; boolean cameraActive=false;
@@ -69,7 +74,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     playerName=prefs.getString("name","Shahriar");sensitivity=prefs.getFloat("sens",1f);
     fireRight=prefs.getBoolean("fireRight",true);soundOn=prefs.getBoolean("sound",true);
     vibrateOn=prefs.getBoolean("vib",true);shakeOn=prefs.getBoolean("shake",true);
-    gyroOn=prefs.getBoolean("gyro",false);personDetect=prefs.getBoolean("person",true);
+    gyroOn=prefs.getBoolean("gyro",false);aim.setGyro(gyroOn);personDetect=prefs.getBoolean("person",true);
     primaryIdx=prefs.getInt("primary",3);secondaryIdx=prefs.getInt("secondary",0);curWeapon=primaryIdx;
     bangla=prefs.getBoolean("bangla",false);autoFire=prefs.getBoolean("autofire",false);
     fpsOn=prefs.getBoolean("fps",false);colorblind=prefs.getBoolean("cb",false);dmgNum=prefs.getBoolean("dmgnum",true);
@@ -78,7 +83,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     sfxVolIdx=prefs.getInt("sfxvol",2);musicVolIdx=prefs.getInt("musicvol",1);vibIntIdx=prefs.getInt("vibint",1);
     qualityIdx=prefs.getInt("quality",1);accentIdx=prefs.getInt("accent",0);perk=prefs.getString("perk","fast_reload");
     hudLayout=HudLayout.parse(prefs.getString("hudLayout",null),fireRight);screenChangedAt=System.currentTimeMillis();
-    nightMode=prefs.getInt("nightMode",NightMode.AUTO);nightRedHud=prefs.getBoolean("nightRed",false);
+    dmTimeIdx=prefs.getInt("dmTimeIdx",1);nightMode=prefs.getInt("nightMode",NightMode.AUTO);nightRedHud=prefs.getBoolean("nightRed",false);
     torchOn=prefs.getBoolean("torch",false);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     FrameLayout root=new FrameLayout(this);
@@ -122,24 +127,35 @@ public class MainActivity extends Activity implements SensorEventListener {
     .putInt("sfxvol",sfxVolIdx).putInt("musicvol",musicVolIdx).putInt("vibint",vibIntIdx)
     .putInt("quality",qualityIdx).putInt("accent",accentIdx).putString("perk",perk)
     .putString("hudLayout",hudLayout==null?"":hudLayout.serialize())
-    .putInt("nightMode",nightMode).putBoolean("nightRed",nightRedHud).putBoolean("torch",torchOn).apply();}
-  protected void onResume(){super.onResume();maybeStartCamera();
-    if(gyroOn&&sensors!=null){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);}}
-  protected void onPause(){super.onPause();stopCamera();if(sensors!=null)sensors.unregisterListener(this);
+    .putInt("dmTimeIdx",dmTimeIdx).putInt("nightMode",nightMode).putBoolean("nightRed",nightRedHud).putBoolean("torch",torchOn).apply();}
+  void registerGyro(){aim.setGyro(gyroOn);
+    if(sensors==null)return;
+    sensors.unregisterListener(this);
+    if(gyroOn){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+      if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);
+      else{gyroOn=false;aim.setGyro(false);toast("No gyroscope on this phone — gyro aim OFF.");}}}
+  protected void onResume(){super.onResume();maybeStartCamera();registerGyro();MusicFx.update(musicVolIdx);}
+  protected void onPause(){super.onPause();stopCamera();
+    if(sensors!=null)sensors.unregisterListener(this);
+    aim.gyroX=0;aim.gyroY=0;MusicFx.pause();
     if(screen==Screen.GAME&&inMatch)paused=true;stopEffects("activity-pause");}
-  public void onSensorChanged(SensorEvent e){if(!gyroOn)return;
-    gyroX=GameLogic.clamp(gyroX-e.values[1]*0.004f*sensitivity,-.25f,.25f);
-    gyroY=GameLogic.clamp(gyroY-e.values[0]*0.004f*sensitivity,-.2f,.2f);}
+  public void onSensorChanged(SensorEvent e){
+    if(!gyroOn){aim.gyroX=0;aim.gyroY=0;return;} // gyro OFF: zero sensor aim, no drift
+    aim.onGyroSample(e.values[0],e.values[1],sensitivity);}
   public void onAccuracyChanged(Sensor s,int a){}
   public void onBackPressed(){if(wheelOpen||chatOpen){wheelOpen=false;chatOpen=false;return;}
+    if(screen==Screen.SPLASH){screen=Screen.MENU;return;}
     if(screen==Screen.HUD_EDITOR){onAction("hud_done");return;}
     if(screen==Screen.PUBLIC){onAction("cancel_net");return;}
     if(screen==Screen.GAME){paused=!paused;if(paused)stopEffects("pause");return;}
+    if(screen==Screen.SETTINGS2){screen=Screen.SETTINGS;return;}
+    if(screen==Screen.HOST_WAIT){goMenu("back-cancel");return;}
+    if(screen==Screen.RESULT){goMenu("back-result");return;}
     if(screen!=Screen.MENU){stopEffects("menu");screen=Screen.MENU;return;}super.onBackPressed();}
   boolean activeGameplay(){return screen==Screen.GAME&&inMatch&&!paused;}
   void stopEffects(String reason){fx.stopAll(reason);fireHeld=false;aimHeld=false;charge=0;spinUp=0;
     try{if(vib!=null)vib.cancel();}catch(Exception e){}}
-  void goMenu(String reason){matchGeneration++;stopEffects(reason);paused=false;inMatch=false;wheelOpen=false;chatOpen=false;
+  void goMenu(String reason){connecting=false;matchGeneration++;stopEffects(reason);paused=false;inMatch=false;wheelOpen=false;chatOpen=false;
     if(net!=null){net.close();net=null;}publicMode=false;publicHosting=false;screen=Screen.MENU;}
 
   // ---------- Camera2 preview + person-detect analysis ----------
@@ -264,7 +280,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     try{Image.Plane[] pl=img.getPlanes();int w=img.getWidth(),h=img.getHeight();
       java.nio.ByteBuffer yb=pl[0].getBuffer(),ub=pl[1].getBuffer(),vb=pl[2].getBuffer();
       int yRow=pl[0].getRowStride(),uRow=pl[1].getRowStride(),uPix=pl[1].getPixelStride();
-      float cx=crossX,cy=crossY;int skin=0,tot=0,skinH=0,totH=0;
+      float cx=aim.crossX,cy=aim.crossY;int skin=0,tot=0,skinH=0,totH=0;
       for(int yy=(int)(h*(cy-.16f));yy<h*(cy+.16f);yy+=6)for(int xx=(int)(w*(cx-.12f));xx<w*(cx+.12f);xx+=6){
         if(xx<0||yy<0||xx>=w||yy>=h)continue;
         int Y=yb.get(yy*yRow+xx)&0xff;int ui=(yy/2)*uRow+(xx/2)*uPix;
@@ -287,38 +303,45 @@ public class MainActivity extends Activity implements SensorEventListener {
     multi=isMulti;inMatch=true;paused=false;screen=Screen.GAME;wheelOpen=false;chatOpen=false;
     winsP=0;winsO=0;tagsP=0;tagsO=0;deathsP=0;round=1;rematchMine=false;rematchPeer=false;streak=0;bestStreak=0;statsSaved=false;
     curWeapon=primaryIdx;resetAmmo();startRound();
-    addFeed(matchType.equals("dm")?"DEATHMATCH — first to 5 tags":"TEAM ELIMINATION — best of 3 rounds");
+    addFeed(matchType.equals("dm")?("DEATHMATCH — "+GameLogic.dmLabel(dmTimeIdx)+", most tags wins"):"DUEL — best of 3, both reset on every tag");
   }
   void startRound(){
     playerHp=500;playerArmor=perk.equals("extra_armor")?100:0;grenades=2;projs.clear();pendingPickup=null;pendingSince=0;scanStart=0;lastEmergencyAmmoAt=0;fx.stopAll("round-start");
-    inCover=null;crouch=false;shieldsLeft=2;decoysLeft=1;shieldUntil=0;decoyUntil=0;smokeUntil=0;
+    inCover=null;crouch=false;shieldsLeft=2;decoysLeft=1;shield.reset();decoyUntil=0;smokeUntil=0;tracers.clear();
     covers.clear();covers.add(new Cover(0.16f,0.64f,7,"Crate"));covers.add(new Cover(0.84f,0.64f,8,"Barrel"));
     covers.add(new Cover(0.5f,0.74f,5,"Barrier"));covers.add(new Cover(0.30f,0.52f,12,"Pillar"));covers.add(new Cover(0.70f,0.52f,12,"Pillar"));
-    crossX=.5f;crossY=.46f;dodgeX=0;dodgeY=0;locked=null;lockTime=0;reloading=false;
+    aim.crossX=.5f;aim.crossY=.46f;dodgeX=0;dodgeY=0;locked=null;lockTime=0;reloading=false;
     targets.clear();
     if(multi){Target t=new Target(net!=null?net.peerName:"Opponent",.5f,.46f,500);t.bot=false;t.depth=12;targets.add(t);}
     else{String[] names={"Viper","Ghost","Raptor"};float[] xs={.32f,.68f,.5f};float[] ys={.44f,.44f,.36f};
       for(int i=0;i<botCount;i++){Target t=new Target(names[i],xs[i],ys[i],420);t.depth=11+i*4;t.shootT=2.2f+i;targets.add(t);}}
-    roundBanner="ROUND "+round;roundEndAt=System.currentTimeMillis()+1400;matchStart=System.currentTimeMillis();
+    roundBanner=matchType.equals("dm")?"DEATHMATCH":"ROUND "+round;roundEndAt=System.currentTimeMillis()+900;
+    if(round==1||matchStart==0){matchStart=System.currentTimeMillis();
+      int mins=GameLogic.dmMinutes(dmTimeIdx);dmEndsAt=mins>0?matchStart+mins*60000L:0;}
   }
   void addFeed(String s){feed.add(0,s);feedAt.add(0,System.currentTimeMillis());while(feed.size()>5){feed.remove(feed.size()-1);feedAt.remove(feedAt.size()-1);}}
-  void addText(float x,float y,String s,int c){if(!dmgNum&&s.startsWith("-"))return;texts.add(new FloatText(x,y,s,c));}
-  void burst(float x,float y,int color,int n,float speed){n=(int)(n*(qualityIdx==0?0.4f:qualityIdx==1?1f:1.8f));for(int i=0;i<n;i++){double a=rnd.nextDouble()*6.28;float sp=speed*(0.3f+rnd.nextFloat());
+  void addText(float x,float y,String s,int c){if(!dmgNum&&s.startsWith("-"))return;
+    while(texts.size()>24)texts.remove(0);texts.add(new FloatText(x,y,s,c));}
+  void burst(float x,float y,int color,int n,float speed){n=(int)(n*(qualityIdx==0?0.4f:qualityIdx==1?1f:1.8f));
+    while(parts.size()>420)parts.remove(0); // long-session bound
+    for(int i=0;i<n;i++){double a=rnd.nextDouble()*6.28;float sp=speed*(0.3f+rnd.nextFloat());
     parts.add(new Particle(x,y,(float)Math.cos(a)*sp,(float)Math.sin(a)*sp,0.45f+rnd.nextFloat()*0.4f,color,3+rnd.nextFloat()*5));}}
   Weapons.W weapon(){return Weapons.ALL.get(curWeapon);}
-  float aimX(){return GameLogic.clamp(crossX+gyroX,0.02f,0.98f);}
-  float aimY(){return GameLogic.clamp(crossY+gyroY,0.05f,0.95f);}
+  float aimX(){return aim.aimX();}
+  float aimY(){return aim.aimY();}
 
-  Target targetAt(float nx,float ny,boolean[] headOut){
-    Target best=null;float bestD=1e9f;
+  float viewAspect(){return view!=null&&view.getHeight()>0?view.getWidth()/(float)view.getHeight():16f/9f;}
+  Target targetAt(float nx,float ny,boolean[] headOut){return targetAt(nx,ny,headOut,true);}
+  Target targetAt(float nx,float ny,boolean[] headOut,boolean useAssist){
+    Target best=null;float bestD=1e9f;boolean bestHead=false;
+    float assist=useAssist?aim.assistRadius(aimAssist+(System.currentTimeMillis()<uavUntil?1:0)):0f;
     for(Target t:targets){if(!t.alive)continue;
-      float sc=targetScale(t);float bw=0.085f*sc,bh=0.21f*sc;
-      float hx=t.x,hy=t.y-bh*0.62f,hr=0.042f*sc;
-      boolean head=Math.hypot(nx-hx,(ny-hy)*1.6f)<hr;
-      boolean body=Math.abs(nx-t.x)<bw&&Math.abs(ny-t.y)<bh;
-      if(head||body){float d=(float)Math.hypot(nx-t.x,ny-t.y);if(d<bestD){bestD=d;best=t;if(headOut!=null)headOut[0]=head;}}}
+      int hit=GameLogic.hitTest(nx,ny,t.x,t.y,t.depth,viewAspect(),aimHeld?zoom:1f,assist);
+      if(hit>0){float d=(float)Math.hypot(nx-t.x,ny-t.y);
+        if(d<bestD){bestD=d;best=t;bestHead=hit==2;}}}
+    if(headOut!=null)headOut[0]=bestHead;
     return best;}
-  float targetScale(Target t){return GameLogic.clamp(16f/Math.max(4f,t.depth),0.55f,1.7f)*(aimHeld?zoom:1f)*0.9f+0.1f;}
+  float targetScale(Target t){return GameLogic.targetScale(t.depth,aimHeld?zoom:1f);}
 
   void applyDamageToTarget(Target t,float dmg,boolean head,String wname){
     if(t==null||!t.alive)return;
@@ -326,7 +349,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     addText(t.x+(rnd.nextFloat()-.5f)*.06f,t.y-.16f,(head?"HEADSHOT ":"")+"-"+Math.round(r[0]),head?0xFFFF5252:0xFFFFFFFF);
     hitmarkAt=System.currentTimeMillis();SoundFx.play(soundOn,"hit");burst(t.x,t.y,head?0xFFFF5252:0xFF80DEEA,head?14:7,0.25f);
     if(multi&&!t.bot&&net!=null)net.send("HIT|"+r[0]+"|"+(head?1:0)+"|"+wname);
-    if(t.hp<=0){t.hp=0;t.alive=false;t.score++;tagsP++;winsCheckAfterTag(t);
+    if(t.hp<=0){t.hp=0;t.alive=false;t.score++;tagsP++;
+      GameLogic.refillAllAmmo(magAmmo,reserveAmmo);grenades=Math.max(grenades,2);
+      addText(.5f,.60f,"AMMO REFILLED — BOTH PLAYERS",0xFF69F0AE);
+      if(multi&&net!=null)net.send("REFILL");
+      winsCheckAfterTag(t);
       addFeed("You tagged "+t.name+" with "+wname);SoundFx.play(soundOn,"tag");vibrate(120);
       streak++;bestStreak=Math.max(bestStreak,streak);killstreakCheck();
       burst(t.x,t.y,0xFFFFD740,36,0.45f);fx.trauma=Math.min(1f,fx.trauma+0.45f);}}
@@ -336,37 +363,54 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(r.equals("MISSILE_RAIN")){roundBanner="KILLSTREAK: MISSILE RAIN!";addFeed("Missiles raining on enemies!");
       for(Target t:new ArrayList<Target>(targets))if(t.alive)applyDamageToTarget(t,90,false,"Missile Rain");}
     roundEndAt=Math.max(roundEndAt,System.currentTimeMillis()+1500);SoundFx.play(soundOn,"win");}
-  void damagePlayer(float dmg,String from){
+  void damagePlayer(float dmg,String from){damagePlayer(dmg,from,0.5f);}
+  void damagePlayer(float dmg,String from,float attackerNx){
     if(playerHp<=0||paused)return;
     long nowMs=System.currentTimeMillis();
-    float red=GameLogic.coverReduction(inCover!=null,aimHeld,crouch,nowMs<shieldUntil);
+    if(shield.up(nowMs)){
+      float before=dmg;dmg=shield.absorb(dmg,attackerNx,nowMs);
+      if(dmg<before){addText(.5f,.56f,shield.hp>0?"SHIELD BLOCKED":"SHIELD DESTROYED!",0xFF00E5FF);
+        SoundFx.play(soundOn,"shieldblock");}
+      else addText(.5f,.56f,"FLANKED — shield bypassed!",0xFFFFCC80);}
+    float red=GameLogic.coverReduction(inCover!=null,aimHeld,crouch,false);
     if(red>0){dmg*= (1f-red);addText(.5f,.58f,"COVER -"+Math.round(red*100)+"%",0xFF69F0AE);}
     float[] r=GameLogic.applyArmor(dmg,playerArmor);playerArmor=r[1];playerHp-=r[0];
     damageDirAt=System.currentTimeMillis();damageDirAng=(float)(rnd.nextDouble()*6.28);
     addText(.5f,.62f,"-"+Math.round(r[0]),0xFFFF8A65);fx.trauma=Math.min(1f,fx.trauma+0.35f);vibrate(70);
     SoundFx.play(soundOn,"hurt");
     if(playerHp<=0){playerHp=0;deathsP++;tagsO++;streak=0;addFeed(from+" tagged YOU");
-      if(multi&&net!=null)net.send("DEAD|"+from);
+      GameLogic.refillAllAmmo(magAmmo,reserveAmmo);grenades=Math.max(grenades,2);
+      if(multi&&net!=null){net.send("DEAD|"+from);net.send("REFILL");}
       winsCheckAfterTag(null);}}
   void winsCheckAfterTag(Target tagged){
+    // v2: ANY kill refills BOTH players' ammo (done at kill site + REFILL message),
+    // and BOTH players reset fully and immediately; next round starts at once.
     if(matchType.equals("dm")){
-      if(tagsP>=5||tagsO>=5){endMatch(tagsP>=5);return;}
-      // respawn after short delay via round banner timer
-      roundBanner="TAGGED! Respawning...";roundEndAt=System.currentTimeMillis()+1600;
+      if(GameLogic.dmTimeUp(dmTimeIdx,matchStart,System.currentTimeMillis())){endMatch(tagsP>tagsO);return;}
+      roundBanner="TAGGED! Both reset — ammo full";roundEndAt=System.currentTimeMillis()+900;
       final int gen=matchGeneration;
       ui.postDelayed(new Runnable(){public void run(){if(gen!=matchGeneration||!inMatch||screen!=Screen.GAME)return;
-        if(playerHp<=0){playerHp=500;playerArmor=0;}
-        for(Target t:targets)if(!t.alive){t.alive=true;t.hp=t.maxHp;t.x=t.baseX;t.y=t.baseY;}}},1600);
+        resetBothForNextRound();}},700);
       return;}
     boolean allBotsDown=true;for(Target t:targets)if(t.alive)allBotsDown=false;
-    if(playerHp<=0){winsO++;roundBanner="TAGGED OUT!";}
-    else if(allBotsDown){winsP++;roundBanner="ROUND WON!";}
+    if(playerHp<=0){winsO++;roundBanner="TAGGED OUT! Both reset";}
+    else if(allBotsDown){winsP++;roundBanner="ROUND WON! Both reset";}
     else return;
     int w=GameLogic.matchWinner(winsP,winsO,2);
     final int gen=matchGeneration;
-    if(w>=0){ui.postDelayed(new Runnable(){public void run(){if(gen==matchGeneration&&inMatch)endMatch(winsP>=2);}},1800);roundEndAt=System.currentTimeMillis()+1800;}
-    else{round++;roundEndAt=System.currentTimeMillis()+2200;
-      ui.postDelayed(new Runnable(){public void run(){if(gen==matchGeneration&&inMatch&&screen==Screen.GAME)startRound();}},2200);}}
+    if(w>=0){ui.postDelayed(new Runnable(){public void run(){if(gen==matchGeneration&&inMatch)endMatch(winsP>=2);}},1500);
+      roundEndAt=System.currentTimeMillis()+1500;}
+    else{round++;roundEndAt=System.currentTimeMillis()+900;
+      ui.postDelayed(new Runnable(){public void run(){if(gen==matchGeneration&&inMatch&&screen==Screen.GAME)startRound();}},700);}}
+  void resetBothForNextRound(){
+    playerHp=500;playerArmor=perk.equals("extra_armor")?100:0;grenades=2;
+    GameLogic.refillAllAmmo(magAmmo,reserveAmmo);reloading=false;
+    inCover=null;crouch=false;shield.reset();decoyUntil=0;smokeUntil=0;
+    aim.crossX=.5f;aim.crossY=.46f;dodgeX=0;dodgeY=0;locked=null;lockTime=0;
+    fx.stopAll("duel-reset");projs.clear();tracers.clear();pendingPickup=null;
+    for(Target t:targets){t.alive=true;t.hp=t.maxHp;t.armor=0;t.x=t.baseX;t.y=t.baseY;t.flash=0;}
+    roundBanner=matchType.equals("dm")?"FIGHT!":"ROUND "+round;
+    roundEndAt=System.currentTimeMillis()+700;}
   void endMatch(boolean won){matchGeneration++;inMatch=false;paused=false;wheelOpen=false;chatOpen=false;
     stopEffects(won?"victory":"defeat");screen=Screen.RESULT;resultAt=System.currentTimeMillis();
     if(won)for(int i=0;i<46;i++)parts.add(new Particle(0.15f+rnd.nextFloat()*0.7f,0.12f+rnd.nextFloat()*0.25f,
@@ -390,7 +434,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   void tryFire(){
     Weapons.W w=weapon();long now=System.currentTimeMillis();
     if(reloading||playerHp<=0||paused||wheelOpen||chatOpen)return;
-    if(inCover!=null&&!aimHeld&&weapon().kind!=Weapons.Kind.MELEE){addText(.5f,.66f,"Behind cover — hold AIM to peek & fire",0xFFFFCC80);return;}
+    // v2: cover/shield NEVER block your own shots — you always shoot out.
     if(now<roundEndAt&&roundBanner.startsWith("ROUND"))return;
     if(w.kind==Weapons.Kind.MELEE){if(now<nextShotAt)return;slashAt=now;SoundFx.play(soundOn,"slash");nextShotAt=now+60000.0/w.rpm;
       boolean[] head={false};Target t=targetAt(aimX(),aimY(),head);
@@ -418,6 +462,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         for(int i=0;i<pellets;i++){
           float sx=ax+(rnd.nextFloat()-.5f)*2*w.spread/900f,sy=ay+(rnd.nextFloat()-.5f)*2*w.spread/900f;
           boolean[] head={false};Target t=targetAt(sx,sy,head);
+          tracers.add(new Tracer(fireRight?0.72f:0.28f,0.86f,sx,sy,w.color));
           if(t!=null)applyDamageToTarget(t,GameLogic.damage(w,t.depth,head[0]),head[0],w.name);
           else if(multi&&personDetect&&connectKind.equals("lan")&&personRatio>0.18f&&!targets.isEmpty())
             applyDamageToTarget(targets.get(0),GameLogic.damage(w,8,headRatio>0.18f),headRatio>0.18f,w.name);
@@ -508,12 +553,18 @@ public class MainActivity extends Activity implements SensorEventListener {
   // ---------- Frame update ----------
   void frame(){long now=System.currentTimeMillis();float dt=Math.min(0.05f,(now-lastFrame)/1000f);lastFrame=now;
     fpsCount++;if(now-fpsAt>=1000){fpsShown=fpsCount;fpsCount=0;fpsAt=now;}
+    if(screen==Screen.SPLASH&&now-splashAt>1200)screen=Screen.MENU;
     if(screen!=lastScreen){lastScreen=screen;screenChangedAt=now;
       if(screen!=Screen.GAME)stopEffects("screen-change");}
     fx.tick(dt,activeGameplay());
     if(activeGameplay())updateGame(dt,now);
     updateNightEffective("",false);
     publicTick(now);
+    if(multi&&connectKind.equals("online")&&inMatch&&now-lastNetCheck>4000){lastNetCheck=now;
+      boolean online=hasInternet();
+      if(!online&&wasOnline)addFeed("Internet lost! Relay will reconnect automatically. Direct link may keep working.");
+      if(online&&!wasOnline)addFeed("Internet back — reconnecting relay...");
+      wasOnline=online;}
     if(screen==Screen.RESULT){ // victory confetti only; no shake/heartbeat/vibration
       for(Particle pt:new ArrayList<Particle>(parts)){pt.life-=dt;pt.x+=pt.vx*dt;pt.y+=pt.vy*dt;pt.vy+=0.05f*dt;if(pt.life<=0)parts.remove(pt);}}
     view.invalidate();}
@@ -554,7 +605,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             if(perk.equals("silent"))dodgeFactor*=0.8f;
             float hitChance=(0.30f+difficulty*0.16f)*dodgeFactor;
             SoundFx.play(soundOn,"shot");
-            if(rnd.nextFloat()<hitChance)damagePlayer(16+rnd.nextFloat()*22,t.name);
+            if(rnd.nextFloat()<hitChance)damagePlayer(16+rnd.nextFloat()*22,t.name,t.x);
             else addText(.5f+(rnd.nextFloat()-.5f)*.3f,.55f,"Missed you!",0xFFB0BEC5);}}}
       else{ // remote opponent avatar follows their dodge position
         t.x=GameLogic.clamp(0.5f+remoteDodgeX*0.34f,0.08f,0.92f);
@@ -569,12 +620,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         projs.remove(p);explode(p);}}
     for(Particle p:new ArrayList<Particle>(parts)){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=0.12f*dt;if(p.life<=0)parts.remove(p);}
     for(FloatText t:new ArrayList<FloatText>(texts)){t.life-=dt*0.9f;t.y-=dt*0.07f;if(t.life<=0)texts.remove(t);}
-    // aim assist magnetism
-    int assist=aimAssist+(now<uavUntil?1:0);
-    if(assist>0&&!targets.isEmpty()){Target near=null;float bd=0.14f;
-      for(Target t:targets)if(t.alive){float d=(float)Math.hypot(t.x-aimX(),t.y-aimY());if(d<bd){bd=d;near=t;}}
-      if(near!=null){float pull=dt*(assist==1?0.9f:1.8f);
-        crossX+=(near.x-crossX)*Math.min(1f,pull);crossY+=(near.y-crossY)*Math.min(1f,pull);}}
+    // v2: aim assist NEVER moves the crosshair — it is fire-time hitbox magnetism only.
+    for(Tracer tr:new ArrayList<Tracer>(tracers)){tr.life-=dt;if(tr.life<=0)tracers.remove(tr);}
+    if(matchType.equals("dm")&&GameLogic.dmTimeUp(dmTimeIdx,matchStart,now)){endMatch(tagsP>tagsO);return;}
     // low-HP heartbeat
     fx.lowHpPulse=(playerHp>0&&playerHp<170)?0.55f+0.45f*(float)Math.sin(now/160.0):0f;
     if(playerHp>0&&playerHp<170&&now-fx.heartbeatAt>950){fx.heartbeatAt=now;vibrate(55);SoundFx.play(soundOn,"hurt");}
@@ -582,7 +630,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     if(multi&&net!=null&&net.isConnected()&&now-lastNetPing>2000){lastNetPing=now;net.send("NETPING|"+now);}
     // send state
     if(multi&&net!=null&&net.isConnected()&&now-lastStateSend>110){lastStateSend=now;
-      net.send("STATE|"+dodgeX+"|"+dodgeY+"|"+playerHp+"|"+playerArmor);}
+      net.send("STATE|"+dodgeX+"|"+dodgeY+"|"+playerHp+"|"+playerArmor+"|"+(shield.up(now)?shield.hp:0)+"|"+(inCover!=null?1:0)+"|"+(crouch?1:0));}
   }
   float remoteDodgeX=0,remoteDodgeY=0;
   void explode(Proj p){
@@ -602,24 +650,30 @@ public class MainActivity extends Activity implements SensorEventListener {
   NetPeer.Listener netListener=new NetPeer.Listener(){
     public void onMessage(final String m){ui.post(new Runnable(){public void run(){handleNet(m);}});}
     public void onStatus(final String s){ui.post(new Runnable(){public void run(){netStatus=s;}});}
-    public void onConnected(final String name){ui.post(new Runnable(){public void run(){
+    public void onConnected(final String name){ui.post(new Runnable(){public void run(){connecting=false;
       if(net!=null)net.stopPublic();publicHosting=false;
       netStatus="Connected to "+name+"! Starting match...";publicState=netStatus;addFeed(name+" joined");
-      if(amHost&&net!=null)net.send("START|"+matchType);
+      if(amHost&&net!=null)net.send("START|"+matchType+"|"+dmTimeIdx);
       ui.postDelayed(new Runnable(){public void run(){startMatch(true);}},700);}});}
-    public void onError(final String s){ui.post(new Runnable(){public void run(){netStatus=s;toast(s);
+    public void onError(final String s){ui.post(new Runnable(){public void run(){connecting=false;netStatus=s;toast(s);
       if(publicMode&&!inMatch){publicState=s;
         if(roomCode.length()>0&&!publicHosting)publicFailed.add(roomCode);
         if(screen==Screen.HOST_WAIT)screen=Screen.PUBLIC;}}});}};
   void handleNet(String m){String[] p=m.split("\\|");
     try{
-    if(p[0].equals("START")){matchType=p.length>1?p[1]:"elim";}
+    if(p[0].equals("START")){matchType=p.length>1?p[1]:"elim";
+      if(p.length>2)try{dmTimeIdx=Integer.parseInt(p[2]);}catch(Exception e){}}
     else if(p[0].equals("STATE")&&p.length>=5){remoteDodgeX=Float.parseFloat(p[1]);remoteDodgeY=Float.parseFloat(p[2]);
       if(!targets.isEmpty()&&!targets.get(0).bot){targets.get(0).hp=Float.parseFloat(p[3]);targets.get(0).armor=Float.parseFloat(p[4]);
+        if(p.length>5)remoteShieldHp=Float.parseFloat(p[5]);
+        if(p.length>6)remoteCover=p[6].equals("1");
+        if(p.length>7)remoteCrouch=p[7].equals("1");
         if(targets.get(0).hp>0)targets.get(0).alive=true;}}
     else if(p[0].equals("HIT")&&p.length>=4){damagePlayer(Float.parseFloat(p[1]),net!=null?net.peerName:"Opponent");
       addFeed((net!=null?net.peerName:"Opponent")+" hit you with "+p[3]+(p[2].equals("1")?" (headshot)":""));}
     else if(p[0].equals("DEAD")){/* victim confirmed; wins handled by HIT path / state */}
+    else if(p[0].equals("REFILL")){GameLogic.refillAllAmmo(magAmmo,reserveAmmo);grenades=Math.max(grenades,2);
+      addText(.5f,.60f,"AMMO REFILLED — BOTH PLAYERS",0xFF69F0AE);}
     else if(p[0].equals("CHAT")&&p.length>=2)addFeed((net!=null?net.peerName:"Opponent")+": "+p[1]);
     else if(p[0].equals("NETPING")&&net!=null)net.send("NETPONG|"+(p.length>1?p[1]:"0"));
     else if(p[0].equals("NETPONG")&&p.length>1)netPingMs=(int)(System.currentTimeMillis()-Long.parseLong(p[1]));
@@ -628,10 +682,22 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(p[0].equals("MARK")&&p.length>=3){pingX=Float.parseFloat(p[1]);pingY=Float.parseFloat(p[2]);pingMarkAt=System.currentTimeMillis();addFeed("Opponent pinged a spot");}
     else if(p[0].equals("REMATCH")){rematchPeer=true;addFeed("Opponent wants rematch");
       if(rematchMine)startMatch(true);}
+    else if(p[0].equals("RESTART")){addFeed("Opponent restarted the match");paused=false;startMatch(true);}
+    else if(p[0].equals("QUIT")){toast("Opponent left the match.");goMenu("peer-quit");}
     }catch(Exception e){}}
   void ensureNet(){if(net==null)net=new NetPeer(netListener);net.myName=playerName;}
+  boolean hasInternet(){try{android.net.ConnectivityManager cm=
+      (android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+    android.net.NetworkInfo ni=cm==null?null:cm.getActiveNetworkInfo();
+    return ni!=null&&ni.isConnected();}catch(Exception e){return true;}}
+  boolean onlineGuard(String what){
+    if(hasInternet())return true;
+    toast("No internet — "+what+" needs internet. Practice and Same Room WiFi work offline.");
+    netStatus="No internet connection. Turn on WiFi/mobile data, then retry. Practice/Same Room work offline.";
+    publicState=netStatus;return false;}
   // ---------- Auto Public (ephemeral announcements, no database/account) ----------
   void startAutoPublic(){
+    if(!onlineGuard("AUTO PUBLIC ONLINE")){screen=Screen.PUBLIC;publicMode=true;publicState=netStatus;return;}
     stopEffects("auto-public");publicMode=true;publicHosting=false;connectKind="online";
     publicFailed.clear();publicRooms.clear();publicHostId=PublicLobby.newHostId(rnd);
     screen=Screen.PUBLIC;publicSearch();}
@@ -678,6 +744,9 @@ public class MainActivity extends Activity implements SensorEventListener {
       public void onTopicMessage(String topic,String payload){/* hosting: ignore other rooms */}});
   }
   void hostRoom(){
+    if(connecting){toast("Already connecting — wait or cancel first.");return;}
+    if(connectKind.equals("online")&&!onlineGuard("ONLINE FAR")){screen=Screen.CONNECT;return;}
+    connecting=true;
     ensureNet();amHost=true;roomCode=GameLogic.roomCode(rnd);net.roomCode=roomCode;netIsManual=connectKind.equals("manual");
     screen=publicMode?Screen.PUBLIC:Screen.HOST_WAIT;netStatus=publicMode?"Opening your public room...":"Opening room...";
     if(publicMode){publicState=netStatus;publicHostSince=System.currentTimeMillis();startPublicAnnouncement();}
@@ -691,18 +760,23 @@ public class MainActivity extends Activity implements SensorEventListener {
         manualInvite=GameLogic.inviteEncode(roomCode,ip,port,playerName);
         if(connectKind.equals("manual")){
           ui.post(new Runnable(){public void run(){netStatus="Share your invite code with your friend (any app). Then paste their reply code here.";}});}
-        else{String base="tagarena/"+roomCode;
+        else{net.mode="online";net.startRelay(true);
+          String base="tagarena/"+roomCode;
           net.mqttSignal(base+"/host",base+"/guest",manualInvite,new NetPeer.SignalCb(){
             public void onSignal(String payload){String[] inv=GameLogic.inviteDecode(payload);
               if(inv!=null){net.peerName=inv.length>4?inv[4]:"Opponent";net.setPeer(inv[2],Integer.parseInt(inv[3]));}}});}
       }}catch(Exception e){ui.post(new Runnable(){public void run(){netStatus="Failed: "+e.getMessage()+" — retry or use manual invite.";}});}}}).start();}
   void joinRoom(final String code){
+    if(connecting){toast("Already connecting — wait or cancel first.");return;}
+    if(connectKind.equals("online")&&!onlineGuard("ONLINE FAR")){screen=Screen.CONNECT;return;}
+    connecting=true;
     ensureNet();amHost=false;roomCode=code.trim().toUpperCase(Locale.US);net.roomCode=roomCode;netIsManual=false;
     screen=publicMode?Screen.PUBLIC:Screen.HOST_WAIT;netStatus="Joining room "+roomCode+"...";
     if(publicMode)publicState=netStatus;
     new Thread(new Runnable(){public void run(){try{net.open();
       if(connectKind.equals("lan"))net.lanJoin();
-      else{String[] pub=net.discoverPublic();
+      else{net.mode="online";net.startRelay(false);
+        String[] pub=net.discoverPublic();
         String ip=pub!=null?pub[0]:net.localIp();int port=pub!=null?Integer.parseInt(pub[1]):net.localPort();
         manualInvite=GameLogic.inviteEncode(roomCode,ip,port,playerName);
         String base="tagarena/"+roomCode;
@@ -732,12 +806,20 @@ public class MainActivity extends Activity implements SensorEventListener {
 
   // ---------- Button actions (every UiLayout action handled here) ----------
   void onAction(String a){
+    long nowA=System.currentTimeMillis();
+    boolean rapidOk=a.equals("fire")||a.equals("aim")||a.startsWith("weapon_")||a.startsWith("hudctl_")
+      ||a.equals("hud_size_up")||a.equals("hud_size_down")||a.equals("hud_opacity_up")||a.equals("hud_opacity_down");
+    if(!rapidOk&&a.equals(lastAction)&&nowA-lastActionAt<280)return; // rapid-tap guard
+    lastAction=a;lastActionAt=nowA;
     SoundFx.play(soundOn,"click");
     if(a.equals("back")){screen=Screen.MENU;}
     else if(a.equals("practice"))screen=Screen.PRACTICE_SETUP;
     else if(a.equals("auto_public"))startAutoPublic();
-    else if(a.equals("public_refresh")){if(net!=null){net.close();net=null;}publicMode=true;connectKind="online";screen=Screen.PUBLIC;publicSearch();}
-    else if(a.equals("public_host_now")){publicMode=true;connectKind="online";screen=Screen.PUBLIC;publicHost();}
+    else if(a.equals("public_refresh")){publicMode=true;connectKind="online";screen=Screen.PUBLIC;
+      if(!onlineGuard("AUTO PUBLIC ONLINE"))return;
+      if(net!=null){net.close();net=null;}connecting=false;publicSearch();}
+    else if(a.equals("public_host_now")){publicMode=true;connectKind="online";screen=Screen.PUBLIC;
+      if(!onlineGuard("AUTO PUBLIC ONLINE"))return;connecting=false;publicHost();}
     else if(a.startsWith("public_join_")){String code=a.substring(12);
       PublicLobby.Room found=null;for(PublicLobby.Room r:publicRooms)if(r.code.equals(code))found=r;
       if(found!=null)joinPublicRoom(found);else toast("That public room just closed — searching again.");}
@@ -758,6 +840,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("bots1"))botCount=1;else if(a.equals("bots2"))botCount=2;else if(a.equals("bots3"))botCount=3;
     else if(a.equals("diff_easy"))difficulty=0;else if(a.equals("diff_normal"))difficulty=1;else if(a.equals("diff_hard"))difficulty=2;
     else if(a.equals("mode_elim"))matchType="elim";else if(a.equals("mode_dm"))matchType="dm";
+    else if(a.equals("dm_time")){dmTimeIdx=(dmTimeIdx+1)%GameLogic.DM_MINUTES.length;savePrefs();
+      toast("Match time: "+GameLogic.dmLabel(dmTimeIdx)+(matchType.equals("dm")?"":" (applies to Deathmatch)"));}
+    else if(a.equals("help_page")){helpPage=(helpPage+1)%2;}
     else if(a.equals("start_practice"))startMatch(false);
     else if(a.equals("host"))hostRoom();
     else if(a.equals("join")){if(connectKind.equals("manual"))inputDialog("Paste host invite code","TAGARENA-...",null,new java.util.function.Consumer<String>(){public void accept(String s){manualJoin(s);}});
@@ -779,10 +864,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("set_sound")){soundOn=!soundOn;savePrefs();}
     else if(a.equals("set_vibrate")){vibrateOn=!vibrateOn;savePrefs();vibrate(60);}
     else if(a.equals("set_shake")){shakeOn=!shakeOn;savePrefs();}
-    else if(a.equals("set_gyro")){gyroOn=!gyroOn;savePrefs();
-      if(gyroOn&&sensors!=null){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);else toast("No gyroscope on this phone.");}
-      else if(sensors!=null)sensors.unregisterListener(this);}
+    else if(a.equals("set_gyro")){gyroOn=!gyroOn;aim.setGyro(gyroOn);savePrefs();registerGyro();
+      toast(gyroOn?"Gyro aim ON — move phone to aim":"Gyro aim OFF — crosshair stays where you put it");}
     else if(a.equals("set_person")){personDetect=!personDetect;savePrefs();
       toast(personDetect?"Person detect ON (beta): same-room hits use camera skin-tone detection. Untested until you confirm.":"Person detect OFF: same-room uses hologram avatar.");}
     else if(a.equals("slot_primary"))loadoutSlot=0;
@@ -791,11 +874,15 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(screen==Screen.LOADOUT){if(loadoutSlot==0)primaryIdx=idx;else secondaryIdx=idx;savePrefs();}
       else{curWeapon=idx;wheelOpen=false;addFeed("Weapon: "+weapon().name);reloading=false;}}
     else if(a.equals("resume")){stopEffects("resume");paused=false;}
-    else if(a.equals("restart")){paused=false;startMatch(multi);}
-    else if(a.equals("quit_match"))goMenu("quit-match");
+    else if(a.equals("restart")){paused=false;
+      if(multi&&net!=null&&net.isConnected())net.send("RESTART");
+      startMatch(multi);}
+    else if(a.equals("quit_match")){if(multi&&net!=null&&net.isConnected())net.send("QUIT");goMenu("quit-match");}
     else if(a.equals("rematch")){rematchMine=true;
-      if(multi&&net!=null&&net.isConnected()){net.send("REMATCH");addFeed(rematchPeer?"Rematch!":"Waiting for opponent rematch...");if(rematchPeer)startMatch(true);}
-      else startMatch(multi);}
+      if(multi){if(net!=null&&net.isConnected()){net.send("REMATCH");
+          addFeed(rematchPeer?"Rematch!":"Waiting for opponent rematch...");if(rematchPeer)startMatch(true);}
+        else{toast("Opponent disconnected — back to menu to reconnect.");goMenu("rematch-disconnected");}}
+      else startMatch(false);}
     else if(a.equals("next_settings"))screen=Screen.SETTINGS2;
     else if(a.equals("back_settings"))screen=Screen.SETTINGS;
     else if(a.equals("set_language")){bangla=!bangla;savePrefs();toast(bangla?"ভাষা: বাংলা":"Language: English");}
@@ -825,8 +912,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("set_night_red")){nightRedHud=!nightRedHud;savePrefs();
       toast(nightRedHud?"Dim red HUD ON in night vision":"Dim red HUD OFF");}
     else if(a.equals("reconnect")){if(publicMode&&!inMatch){screen=Screen.PUBLIC;publicSearch();}
-      else if(multi&&net!=null){netStatus="Reconnecting...";addFeed("Reconnecting to opponent...");
-        if(net.peerName!=null)net.send("HELLO|"+playerName+"|"+roomCode);}
+      else if(multi&&net!=null){addFeed("Reconnecting... transport: "+net.transport);
+        if(connectKind.equals("online"))net.startRelay(amHost);
+        net.send("STATE|"+dodgeX+"|"+dodgeY+"|"+playerHp+"|"+playerArmor);
+        toast(net.isConnected()?"Connected via "+net.transport:"Reconnecting via relay/direct...");}
       else toast("Reconnect only in multiplayer");}
     else if(a.equals("cover")){if(inCover!=null){inCover=null;addFeed("Left cover");}
       else{ // nearest cover
@@ -837,7 +926,8 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(i<covers.size()){inCover=covers.get(i);addFeed("Behind "+inCover.name+" — damage -70%. Hold AIM to peek.");}}
     else if(a.equals("crouch")){crouch=!crouch;addFeed(crouch?"Crouching — damage -30%, harder to hit":"Standing");}
     else if(a.equals("shield")){if(shieldsLeft<=0){addText(.5f,.7f,"No shields left — killstreak/pickups give more",0xFFFFCC80);}
-      else{shieldsLeft--;shieldUntil=System.currentTimeMillis()+6000;addFeed("Deployable shield up! Damage -80% for 6s ("+shieldsLeft+" left)");
+      else{shieldsLeft--;shield.deploy(System.currentTimeMillis(),8000);
+        addFeed("Shield up! Blocks FRONT fire ("+Math.round(GameLogic.ShieldState.MAX_HP)+" HP), you shoot out freely. Flanked = bypassed.");
         SoundFx.play(soundOn,"lock");vibrate(70);}}
     else if(a.equals("decoy")){if(decoysLeft<=0){addText(.5f,.7f,"No decoy left this round",0xFFFFCC80);}
       else{decoysLeft--;decoyUntil=System.currentTimeMillis()+8000;addFeed("Decoy hologram deployed — enemies shoot it!");
@@ -892,7 +982,8 @@ public class MainActivity extends Activity implements SensorEventListener {
       cv.save();cv.translate(shx+(1f-trans)*W*0.035f,shy);
       if(screen==Screen.GAME||screen==Screen.RESULT){if(!cameraActive)drawFallbackRoom(cv);drawGame(cv);}
       else{drawMenuBg(cv);
-        if(screen==Screen.MENU)drawMenu(cv);
+        if(screen==Screen.SPLASH)drawSplash(cv);
+        else if(screen==Screen.MENU)drawMenu(cv);
         else if(screen==Screen.PUBLIC)drawPublic(cv);
         else if(screen==Screen.HUD_EDITOR)drawHudEditor(cv);
         else if(screen==Screen.PRACTICE_SETUP)drawPracticeSetup(cv);
@@ -956,12 +1047,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(b.action.equals("set_night_mode"))label="NIGHT VISION: "+NightMode.modeName(nightMode);
         if(b.action.equals("set_night_red"))label="DIM RED HUD: "+(nightRedHud?"ON":"OFF");
         if(b.action.equals("set_torch"))label="TORCH: "+(torchOn?"ON":"OFF");
+        if(b.action.equals("dm_time"))label="MATCH TIME: "+GameLogic.dmLabel(dmTimeIdx);
+        if(b.action.equals("help_page"))label=helpPage==0?"NEXT PAGE >>":"<< PREV PAGE";
         if(b.action.equals("night_toggle"))label="NIGHT VISION: "+NightMode.modeName(nightMode)+(nightEffective?" • ACTIVE":"");
         if(b.action.equals("torch"))label="TORCH / FLASHLIGHT: "+(torchOn?"ON":"OFF");
         btn(cv,b.action,label,r,0xFF00B8D4,selected!=null&&selected.contains(b.action));}}
     Set<String> sel(String...a){return new HashSet<String>(Arrays.asList(a));}
     void drawMenuBg(Canvas cv){ // deep gradient + hologram rings + grid floor
-      LinearGradient g=new LinearGradient(0,0,0,H,0xFF06121F,0xFF0B2A3F,Shader.TileMode.CLAMP);
+      LinearGradient g=new LinearGradient(0,0,0,H,0xFF020E26,0xFF0A1E46,Shader.TileMode.CLAMP);
       p.setShader(g);cv.drawRect(0,0,W,H,p);p.setShader(null);
       p.setStyle(Paint.Style.STROKE);
       for(int i=0;i<5;i++){p.setColor(0x2200E5FF);p.setStrokeWidth(U*0.3f);
@@ -970,14 +1063,55 @@ public class MainActivity extends Activity implements SensorEventListener {
       for(int i=0;i<=10;i++){float x=W*i/10f;cv.drawLine(W*0.5f+(x-W*0.5f)*0.25f,H*0.72f,x,H,p);}
       for(int i=0;i<5;i++){float y=H*0.72f+(H*0.28f)*(i*i)/16f;cv.drawLine(0,y,W,y,p);}
       p.setStyle(Paint.Style.FILL);}
+    /** Final approved TagArena AR logo (logo-game.webp): hologram soldier locked
+        in a premium cyan crosshair+tag, red target dot, deep navy. Drawn from the embedded
+        bitmap so splash/menu match the launcher icon exactly; vector fallback below
+        only if the bitmap ever fails to decode. r = symbol radius in px. */
+    void drawLogo(Canvas cv,float cx,float cy,float r,float alpha){
+      int a=(int)(255*GameLogic.clamp(alpha,0f,1f));
+      if(!logoTried){logoTried=true;
+        try{int id=getResources().getIdentifier("logo_game","drawable",getPackageName());
+          if(id!=0)logoBmp=BitmapFactory.decodeResource(getResources(),id);}catch(Exception e){logoBmp=null;}}
+      if(logoBmp!=null){
+        float size=r*2.6f;
+        p.setStyle(Paint.Style.FILL);p.setAlpha(a);p.setFilterBitmap(true);
+        cv.drawBitmap(logoBmp,null,new RectF(cx-size/2,cy+size*0.07f-size/2,cx+size/2,cy+size*0.07f+size/2),p);
+        p.setAlpha(255);return;}
+      p.setColor((a<<24)|0x00E7F2);
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(r*0.11f);p.setStrokeCap(Paint.Cap.BUTT);
+      cv.drawArc(new RectF(cx-r,cy-r,cx+r,cy+r),138,262,false,p);
+      p.setStrokeWidth(Math.max(1f,r*0.045f));
+      cv.drawLine(cx,cy-r*0.95f,cx,cy+r*0.75f,p);
+      cv.drawLine(cx-r*0.95f,cy,cx+r*0.95f,cy,p);
+      p.setStyle(Paint.Style.FILL);
+      Path t=new Path();
+      t.moveTo(cx-r*0.61f,cy+r*0.78f);
+      t.lineTo(cx-r*0.53f,cy+r*0.48f);
+      t.quadTo(cx-r*0.28f,cy+r*0.80f,cx,cy+r*0.75f);
+      t.lineTo(cx+r*0.78f,cy+r*0.63f);
+      t.lineTo(cx,cy+r*1.37f);
+      t.close();
+      cv.drawPath(t,p);
+    }
+    void drawSplash(Canvas cv){
+      long now=System.currentTimeMillis();float k=easeOut((now-splashAt)/650f);
+      float pulse=1f+0.03f*(float)Math.sin(now/300.0);
+      drawLogo(cv,W/2,H*0.36f,U*17f*pulse*(0.7f+0.3f*k),k);
+      text(cv,"TAG ARENA",W/2,H*0.64f,10.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"A R",W/2,H*0.715f,6.5f,0xFF00E5FF,Paint.Align.CENTER,true);
+      text(cv,"Real-room AR shooter • Engineered by Shahriar Hasan",W/2,H*0.775f,2.9f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      RectF bar=new RectF(W*0.36f,H*0.845f,W*0.64f,H*0.862f);
+      panel(cv,bar,0xAA0B1C2A,0xFF00B8D4);p.setColor(0xFF00E5FF);
+      cv.drawRect(bar.left,bar.top,bar.left+bar.width()*Math.min(1f,(now-splashAt)/1200f),bar.bottom,p);
+      text(cv,"v2.0",W/2,H*0.91f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
     void drawMenu(Canvas cv){
-      float bob=(float)Math.sin(System.currentTimeMillis()/650.0)*U*0.45f;
-      text(cv,"TAG ARENA",W/2,H*0.125f+bob,10.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
-      text(cv,"A R",W/2,H*0.19f+bob,6.5f,0xFF00E5FF,Paint.Align.CENTER,true);
-      text(cv,"Real-room AR shooter • "+Weapons.ALL.size()+" weapons • Auto Public • No database",W/2,H*0.245f,2.7f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      float bob=(float)Math.sin(System.currentTimeMillis()/650.0)*U*0.35f;
+      drawLogo(cv,W/2,H*0.085f+bob,U*5.2f,1f);
+      text(cv,"TAG ARENA AR",W/2,H*0.185f+bob,8.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"Real-room AR shooter • "+Weapons.ALL.size()+" weapons • No database • Friend/Public = ONLINE, Practice = OFFLINE",W/2,H*0.245f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
       btns(cv,UiLayout.menu(),sel("auto_public"));
       text(cv,"Clear your play space. Watch where you walk!",W/2,H*0.805f,2.8f,0xFFFFCC80,Paint.Align.CENTER,true);
-      text(cv,statsLine()+"  •  v1.1",W/2,H*0.855f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);}
+      text(cv,statsLine()+"  •  v2.0",W/2,H*0.855f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);}
 
     void wrapText(Canvas cv,String str,float cx,float y,float size,int color,int maxChars){
       String rest=str==null?"":str;
@@ -990,7 +1124,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
     void drawPublic(Canvas cv){
       long now=System.currentTimeMillis();
-      text(cv,"AUTO PUBLIC",W/2,H*0.105f,6.2f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"AUTO PUBLIC — ONLINE",W/2,H*0.105f,5.8f,0xFFFFFFFF,Paint.Align.CENTER,true);
       text(cv,"One tap public matchmaking • nickname + quick-chat only • no account, no database",
         W/2,H*0.155f,2.7f,0xFFB0BEC5,Paint.Align.CENTER,false);
       btns(cv,UiLayout.publicLobby(),sel(matchType.equals("dm")?"mode_dm":"mode_elim"));
@@ -998,12 +1132,13 @@ public class MainActivity extends Activity implements SensorEventListener {
       float pulse=0.5f+0.5f*(float)Math.sin(now/280.0);
       p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.55f);
       for(int i=0;i<3;i++){p.setColor(((int)(70+120*pulse*(1-i*0.25f))<<24)|0x00E5FF);
-        cv.drawCircle(W/2,H*0.345f,U*(4.5f+i*3.2f+pulse*0.8f),p);}
-      p.setStyle(Paint.Style.FILL);p.setColor(0xFF00E5FF);cv.drawCircle(W/2,H*0.345f,U*2.2f,p);
-      String headline=publicHosting?("HOSTING PUBLIC ROOM  "+roomCode):
+        cv.drawCircle(W/2,H*0.375f,U*(4.0f+i*2.8f+pulse*0.8f),p);}
+      p.setStyle(Paint.Style.FILL);p.setColor(0xFF00E5FF);cv.drawCircle(W/2,H*0.375f,U*2.0f,p);
+      String headline=!hasInternet()?"NO INTERNET — AUTO PUBLIC NEEDS INTERNET":
+        publicHosting?("HOSTING PUBLIC ROOM  "+roomCode):
         (amHost?"OPENING PUBLIC ROOM":"SEARCHING PUBLIC ROOMS");
-      text(cv,headline,W/2,H*0.435f,4.3f,0xFF00E5FF,Paint.Align.CENTER,true);
-      wrapText(cv,publicState.length()>0?publicState:netStatus,W/2,H*0.485f,3.0f,0xFFFFFFFF,58);
+      text(cv,headline,W/2,H*0.462f,4.3f,0xFF00E5FF,Paint.Align.CENTER,true);
+      wrapText(cv,publicState.length()>0?publicState:netStatus,W/2,H*0.505f,2.9f,0xFFFFFFFF,62);
       if(publicHosting){
         text(cv,"Anyone tapping AUTO PUBLIC can join you. Match starts automatically.",
           W/2,H*0.575f,2.9f,0xFFFFCC80,Paint.Align.CENTER,true);
@@ -1062,7 +1197,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       p.setColor(0x33263238);cv.drawRect(frame.left,frame.top,frame.right,frame.bottom,p);
       text(cv,"HP 500 / 500",frame.left+U*2,editorPxY(0.245f),2.5f,0xFF69F0AE,Paint.Align.LEFT,true);
       text(cv,"ROUND 1 • 0 — 0",W/2,editorPxY(0.06f),2.7f,0xFFFFFFFF,Paint.Align.CENTER,true);
-      text(cv,"AMMO 30 / 150",mapX(0.705f),editorPxY(0.955f),3.0f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"AMMO 40 / 400",mapX(0.792f),editorPxY(0.955f),2.8f,0xFFFFFFFF,Paint.Align.CENTER,true);
       text(cv,"+",W/2,editorPxY(0.46f),5f,0xAAFFFFFF,Paint.Align.CENTER,true);
       for(HudLayout.Control c:hudLayout.all()){
         float[] nr=hudLayout.rect(c.action,W/Math.max(1f,H),hudGlobalScale());
@@ -1091,25 +1226,27 @@ public class MainActivity extends Activity implements SensorEventListener {
       btns(cv,UiLayout.hudEditor(),null);
     }
     void drawPracticeSetup(Canvas cv){
-      text(cv,"PRACTICE vs BOTS",W/2,H*0.14f,6,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"PRACTICE vs BOTS — OFFLINE",W/2,H*0.14f,5.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
       text(cv,"Hologram bots in your room — they move and shoot back. Dodge with the joystick!",W/2,H*0.21f,2.8f,0xFFB0BEC5,Paint.Align.CENTER,false);
       text(cv,"BOTS",W*0.14f,H*0.33f,3,0xFF00E5FF,Paint.Align.LEFT,true);
       text(cv,"DIFFICULTY",W*0.14f,H*0.455f,3,0xFF00E5FF,Paint.Align.LEFT,true);
       text(cv,"MODE",W*0.14f,H*0.575f,3,0xFF00E5FF,Paint.Align.LEFT,true);
+      text(cv,"Deathmatch time applies when DEATHMATCH is selected. Duel resets both on every tag.",
+        W/2,H*0.765f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);
       btns(cv,UiLayout.practiceSetup(),sel("bots"+botCount,difficulty==0?"diff_easy":difficulty==1?"diff_normal":"diff_hard",matchType.equals("dm")?"mode_dm":"mode_elim"));}
     void drawConnect(Canvas cv){
-      String title=connectKind.equals("lan")?"SAME ROOM — WiFi / HOTSPOT":connectKind.equals("online")?"ONLINE FAR — ROOM CODE":"MANUAL INVITE — NO SERVER AT ALL";
+      String title=connectKind.equals("lan")?"SAME ROOM (no internet needed)":connectKind.equals("online")?"FRIEND ONLINE FAR — ROOM CODE":"MANUAL INVITE — NO SERVER AT ALL";
       text(cv,title,W/2,H*0.14f,5.2f,0xFFFFFFFF,Paint.Align.CENTER,true);
       String[] lines=connectKind.equals("lan")?
-        new String[]{"Both phones on same WiFi, or one phone's hotspot.","Host creates a room code. Friend joins with the code.","No account. No database. Direct phone-to-phone."}:
+        new String[]{"NO INTERNET NEEDED. Turn on one phone's hotspot,","other phone joins that hotspot WiFi (mobile data can be OFF).","Host creates a room code. Friend JOINs with the code.","Direct phone-to-phone on the local network."}:
         connectKind.equals("online")?
-        new String[]{"Play from far away. Host gets a 6-character room code.","Friend joins with the code from anywhere.","Only a temporary relay passes the code — game data goes","direct phone-to-phone. Nothing is stored anywhere."}:
+        new String[]{"ONLINE: play from far away. Host gets a 6-character room code.","Friend joins with the code from anywhere (internet needed).","Direct phone-to-phone first, automatic relay backup.","Nothing is stored anywhere. No account, no database."}:
         new String[]{"Host shares an invite code (WhatsApp, anything).","Friend pastes it, sends a reply code back.","100% direct peer-to-peer. No server, no database."};
       float y=H*0.22f;for(String l:lines){text(cv,l,W/2,y,3,0xFFCFD8DC,Paint.Align.CENTER,false);y+=U*4.6f;}
-      text(cv,"Match: "+(matchType.equals("dm")?"Deathmatch (first to 5)":"Team Elimination (best of 3)")+" — tap to change",W/2,H*0.345f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
-      buttons.add(new BtnPx(matchType.equals("dm")?"mode_elim":"mode_dm","mode",new RectF(W*0.2f,H*0.31f,W*0.8f,H*0.365f),0));
-      btns(cv,UiLayout.connectSetup(),sel(connectKind.equals("manual")?"manual":""));
-      if(connectKind.equals("online"))text(cv,"Note: some mobile networks block direct P2P. If it fails, game shows the real reason — try WiFi or manual invite.",W/2,H*0.68f,2.4f,0xFF90A4AE,Paint.Align.CENTER,false);}
+      btns(cv,UiLayout.connectSetup(),sel(connectKind.equals("manual")?"manual":"",matchType.equals("dm")?"mode_dm":"mode_elim"));
+      if(connectKind.equals("online"))text(cv,"Direct phone-to-phone first; if your network blocks it, an automatic relay carries the game. Nothing is stored.",W/2,H*0.765f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);
+      else if(connectKind.equals("lan"))text(cv,"Same Room works with NO internet: one phone hotspot + other joins it.",W/2,H*0.765f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);
+      if(netStatus.length()>0)wrapText(cv,netStatus,W/2,H*0.83f,2.7f,0xFFFFCC80,64);}
     void drawHostWait(Canvas cv){
       text(cv,amHost?"YOUR ROOM":"JOINING ROOM",W/2,H*0.16f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
       panel(cv,new RectF(W*0.22f,H*0.22f,W*0.78f,H*0.40f),0xCC0B2A3F,0xFF00E5FF);
@@ -1153,30 +1290,34 @@ public class MainActivity extends Activity implements SensorEventListener {
       btn(cv,"color_cycle","WEAPON COLOUR",new RectF(W*0.52f,H*0.915f,W*0.96f,H*0.97f),ACCENTS[accentIdx],false);
       text(cv,w.name+": "+w.desc,W/2,H*0.89f,2.6f,0xFFFFCC80,Paint.Align.CENTER,true);}
     void drawHelp(Canvas cv){
-      text(cv,"HOW TO PLAY",W/2,H*0.12f,6,0xFFFFFFFF,Paint.Align.CENTER,true);
-      String[] lines={"• Drag on screen (or move phone with Gyro Aim) to aim. Hold AIM to zoom, FIRE to shoot.",
+      text(cv,"HOW TO PLAY  ("+(helpPage+1)+"/2)",W/2,H*0.12f,5.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      String[] page1={"• Drag on screen to aim. Gyro Aim OFF = crosshair never moves by itself.",
+        "• Hold AIM to zoom, FIRE to shoot. Aim assist helps hits, never moves your aim.",
         "• Left joystick = dodge. Moving makes bots/opponent miss more.",
-        "• SCAN FLOOR finds pickups: ammo, missiles, medkit, armor, grenades. Tap the crate.",
-        "• WEAPONS wheel = all "+Weapons.ALL.size()+" weapons. SWITCH swaps primary/secondary. RELOAD button reloads.",
-        "• Missile Launcher: keep crosshair on target until LOCKED, then fire — missile homes in.",
-        "• Railgun: hold FIRE to charge, release to fire piercing beam. Knife only works up close.",
+        "• SCAN FLOOR finds pickups. Tap the crate. Ammo is plentiful now.",
+        "• Any kill refills BOTH players' ammo to full. Duel: both reset at once.",
+        "• WEAPONS wheel = all "+Weapons.ALL.size()+" weapons. SWITCH swaps loadout. RELOAD reloads.",
+        "• Missile: keep crosshair on target until LOCKED, then fire — it homes in.",
+        "• Railgun: hold FIRE to charge, release. Knife only works up close.",
         "• Headshots do bonus damage. Armor absorbs 60% until it breaks.",
-        "• Same Room: same WiFi/hotspot + room code. Online Far: room code from anywhere.",
-        "• No database, no account. Nothing about you is stored on any server.",
+        "• SHIELD blocks FRONT fire only and has HP. You always shoot out freely.",
+        "• COVER/CROUCH reduce damage, never block your shots. Flanking bypasses shield.",
+        "• LOW LIFE: arrows show nearest cover + distance. Scan = medkit first."};
+      String[] page2={"• PRACTICE = OFFLINE vs bots. SAME ROOM WiFi = OFFLINE LAN, no internet.",
+        "• FRIEND ONLINE FAR + AUTO PUBLIC = ONLINE (internet needed).",
+        "• Online: direct phone-to-phone first; if network blocks it, automatic",
+        "  relay carries the game. No account, no database, nothing stored.",
+        "• Deathmatch time: 5 / 10 / 15 min / Unlimited (default 10).",
+        "• Killstreaks: 3 tags UAV, 5 extra shield, 7 missile rain. DECOY draws fire.",
+        "• Grenades: frag / smoke / flash. PING marks a spot. Quick-chat in CHAT.",
+        "• NIGHT: night vision for dark rooms (AUTO detects darkness, torch lights room).",
+        "• HUD EDITOR (Settings/Pause): drag every button anywhere, size/opacity,",
+        "  left-handed preset, reset. Saved on your phone.",
         "","SAFETY: Clear furniture/trip hazards. Never run while looking at the phone.",
-        "Do not point/play in public places where people may misunderstand. Play safe!",
-        "• LOW LIFE: arrows show nearest cover + distance. COVER button hides (-70% damage),",
-        "  hold AIM to peek. CROUCH -30%. SHIELD -80% for 6s. Scan floor = medkit first when low.",
-        "• Killstreaks: 3 tags UAV, 5 extra shield, 7 missile rain. DECOY draws enemy fire.",
-        "• Grenade types: frag / smoke / flash (tap type button). PING marks a spot.",
-        "• AUTO PUBLIC: one tap finds a public room or hosts one. No account, no database.",
-        "• Basic ammo never runs out forever: scan floor guarantees ammo when low,",
-        "  and emergency ammo arrives if you hit zero. Knife always works up close.",
-        "• NIGHT button / Settings: night vision for dark rooms (AUTO detects darkness,",
-        "  torch lights the real room, exposure/ISO boost where your phone allows).",
-        "• HUD LAYOUT EDITOR (Settings or Pause): drag every button anywhere,",
-        "  change size/opacity, left-handed preset, reset. Saved on your phone."};
-      float y=H*0.185f;for(String l:lines){text(cv,l,W*0.06f,y,2.55f,l.startsWith("SAFETY")?0xFFFFCC80:0xFFECEFF1,Paint.Align.LEFT,false);y+=U*4.55f;}
+        "Do not play in public places where people may misunderstand. Play safe!"};
+      String[] lines=helpPage==0?page1:page2;
+      float y=H*0.20f;for(String l:lines){if(l.length()>0)
+        text(cv,l,W*0.07f,y,2.85f,l.startsWith("SAFETY")?0xFFFFCC80:0xFFECEFF1,Paint.Align.LEFT,false);y+=U*5.4f;}
       btns(cv,UiLayout.help(),null);}
     void drawFallbackRoom(Canvas cv){ // hologram room when camera off/denied (also testable)
       LinearGradient g=new LinearGradient(0,0,0,H,0xFF263238,0xFF102027,Shader.TileMode.CLAMP);
@@ -1206,9 +1347,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         RadialGradient rg=new RadialGradient(W/2,H/2,Math.max(W,H)*0.60f,0x00000000,
           ((int)(170*pulse)<<24)|0xFF0000,Shader.TileMode.CLAMP);
         p.setShader(rg);cv.drawRect(0,0,W,H,p);p.setShader(null);
-        text(cv,bangla?"জীবন কম! আড়ালে যাও!":"LOW LIFE — GET TO COVER!",W/2,H*0.125f,4.4f,0xFFFF5252,Paint.Align.CENTER,true);
+        text(cv,bangla?"জীবন কম! আড়ালে যাও!":"LOW LIFE — GET TO COVER!",W/2,H*0.145f,4.2f,0xFFFF5252,Paint.Align.CENTER,true);
         if(personMode){
-          text(cv,"Move to a wall / furniture side, or tap SHIELD!",W/2,H*0.17f,3.4f,0xFFFFCC80,Paint.Align.CENTER,true);
+          text(cv,"Move to a wall / furniture side, or tap SHIELD!",W/2,H*0.185f,3.2f,0xFFFFCC80,Paint.Align.CENTER,true);
           drawArrow(cv,W*0.08f,H*0.5f,-1,0);drawArrow(cv,W*0.92f,H*0.5f,1,0);}
         else{List<Cover> sorted=new ArrayList<Cover>(covers);
           Collections.sort(sorted,new Comparator<Cover>(){public int compare(Cover a,Cover b){return Float.compare(a.depth,b.depth);}});
@@ -1237,7 +1378,21 @@ public class MainActivity extends Activity implements SensorEventListener {
       body.lineTo(cx+bw*0.25f,cy+bh*0.95f);body.lineTo(cx,cy+bh*0.35f);
       body.lineTo(cx-bw*0.25f,cy+bh*0.95f);body.lineTo(cx-bw*0.8f,cy+bh*0.95f);
       body.lineTo(cx-bw*0.65f,cy+bh*0.25f);body.close();cv.drawPath(body,p);
-      p.setColor((col&0x00FFFFFF)|0x33000000);p.setStyle(Paint.Style.FILL);cv.drawPath(body,p);
+      p.setColor(0x55000000);cv.drawOval(new RectF(cx-bw*1.15f,cy+bh*0.92f,cx+bw*1.15f,cy+bh*1.10f),p);
+      LinearGradient eg=new LinearGradient(cx-bw,cy-bh,cx+bw,cy+bh,
+        (col&0x00FFFFFF)|0x66000000,(col&0x00FFFFFF)|0x1A000000,Shader.TileMode.CLAMP);
+      p.setShader(eg);p.setStyle(Paint.Style.FILL);cv.drawPath(body,p);p.setShader(null);
+      // visor + chest core + armour plates + arms (original hologram soldier)
+      p.setColor(0xE60B1C2A);cv.drawRoundRect(new RectF(cx-bw*0.52f,cy-bh*0.70f,cx+bw*0.52f,cy-bh*0.55f),U*1.2f,U*1.2f,p);
+      p.setColor(col);cv.drawCircle(cx-bw*0.24f,cy-bh*0.625f,U*0.55f*sc,p);cv.drawCircle(cx+bw*0.24f,cy-bh*0.625f,U*0.55f*sc,p);
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.42f);p.setColor(col);
+      cv.drawLine(cx-bw*0.95f,cy-bh*0.30f,cx-bw*1.25f,cy+bh*0.28f,p);
+      cv.drawLine(cx+bw*0.95f,cy-bh*0.30f,cx+bw*1.25f,cy+bh*0.28f,p);
+      cv.drawRect(cx-bw*0.62f,cy-bh*0.30f,cx+bw*0.62f,cy+bh*0.05f,p);
+      p.setStyle(Paint.Style.FILL);p.setColor(0xFFFFD740);cv.drawCircle(cx,cy-bh*0.12f,U*1.15f*sc,p);
+      p.setColor((col&0x00FFFFFF)|0x88000000);
+      cv.drawRect(cx-bw*0.62f,cy+bh*0.10f,cx-bw*0.08f,cy+bh*0.24f,p);
+      cv.drawRect(cx+bw*0.08f,cy+bh*0.10f,cx+bw*0.62f,cy+bh*0.24f,p);
       p.setStyle(Paint.Style.STROKE);p.setColor(0x5500E5FF);p.setStrokeWidth(U*0.2f);
       for(int i=0;i<6;i++){float y=cy-bh*0.35f+i*bh*0.22f;cv.drawLine(cx-bw,y,cx+bw,y,p);}
       p.setStyle(Paint.Style.FILL);
@@ -1271,6 +1426,16 @@ public class MainActivity extends Activity implements SensorEventListener {
       cv.drawPath(g,p);
       p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.4f);p.setColor(w.color);cv.drawPath(g,p);p.setStyle(Paint.Style.FILL);
       p.setColor(ACCENTS[accentIdx]);cv.drawRect(-U*1,-U*15,U*4,-U*13.6f,p); // accent stripe
+      if(w.kind!=Weapons.Kind.MELEE){
+        p.setColor(0xFF141E26);cv.drawRect(U*0.6f,-U*21.5f,U*2.6f,-U*18.6f,p); // barrel
+        p.setColor(0xFF2E3D49);Path mag=new Path();mag.moveTo(U*0.2f,-U*8);mag.lineTo(U*3.4f,-U*8);
+        mag.lineTo(U*4.4f,-U*1.5f);mag.lineTo(U*1.4f,-U*1.5f);mag.close();cv.drawPath(mag,p); // magazine
+        p.setColor(0xFF1B2833);Path grip=new Path();grip.moveTo(-U*2.6f,-U*7);grip.lineTo(U*0.4f,-U*7);
+        grip.lineTo(-U*0.8f,0);grip.lineTo(-U*3.6f,0);grip.close();cv.drawPath(grip,p); // grip
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.32f);p.setColor(0xFF546E7A);
+        for(int i=0;i<3;i++)cv.drawLine(-U*0.5f,-U*(11+i*2.2f),U*3.8f,-U*(11+i*2.2f),p); // handguard vents
+        p.setStyle(Paint.Style.FILL);p.setColor(w.color);cv.drawCircle(U*1.6f,-U*17.2f,U*0.65f,p); // charge light
+      }
       if(w.id.equals("sniper")||w.id.equals("dmr")){p.setColor(0xFF10181F);cv.drawCircle(U*1.5f,-U*21,U*2.4f,p);
         p.setStyle(Paint.Style.STROKE);p.setColor(0xFF90CAF9);cv.drawCircle(U*1.5f,-U*21,U*2.4f,p);p.setStyle(Paint.Style.FILL);}
       if(now-slashAt<220&&w.id.equals("knife")){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*1.2f);p.setColor(0xCCFFFFFF);
@@ -1299,7 +1464,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         RadialGradient nvg=new RadialGradient(W/2,H/2,Math.max(W,H)*0.62f,0x00000000,0x66031A08,Shader.TileMode.CLAMP);
         p.setShader(nvg);cv.drawRect(0,0,W,H,p);p.setShader(null);
         text(cv,"NIGHT VISION"+(previewLuma>=0?" • light "+Math.round(previewLuma):""),
-          mapX(0.975f),mapY(0.285f),2.6f,0xFF69F0AE,Paint.Align.RIGHT,true);
+          mapX(0.025f),mapY(0.315f),2.5f,0xFF69F0AE,Paint.Align.LEFT,true);
       }
       boolean personMode=multi&&personDetect&&connectKind.equals("lan")&&cameraActive;
       drawCovers(cv,now,personMode);
@@ -1315,9 +1480,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFFD740);p.setStrokeWidth(U*0.6f);
         cv.drawCircle(px,py,U*3.4f,p);cv.drawLine(px,py-U*6,px,py-U*3.4f,p);p.setStyle(Paint.Style.FILL);
         text(cv,"PING",px,py-U*7,2.8f,0xFFFFD740,Paint.Align.CENTER,true);}
-      if(now<shieldUntil){p.setStyle(Paint.Style.STROKE);p.setColor(0xAA00E5FF);p.setStrokeWidth(U*1.6f);
-        cv.drawArc(new RectF(W*0.28f,H*0.18f,W*0.72f,H*0.92f),200,140,false,p);p.setStyle(Paint.Style.FILL);
-        text(cv,"SHIELD "+Math.ceil((shieldUntil-now)/1000.0)+"s",W/2,H*0.20f,3.4f,0xFF00E5FF,Paint.Align.CENTER,true);}
+      if(shield.up(now)){p.setStyle(Paint.Style.STROKE);p.setColor(0xAA00E5FF);p.setStrokeWidth(U*1.6f);
+        cv.drawArc(new RectF(W*0.30f,H*0.22f,W*0.70f,H*0.90f),205,130,false,p);p.setStyle(Paint.Style.FILL);
+        float sf=Math.max(0,shield.hp/GameLogic.ShieldState.MAX_HP);
+        RectF sb=new RectF(W*0.42f,H*0.205f,W*0.58f,H*0.228f);
+        panel(cv,sb,0xAA000000,0xFF00E5FF);p.setColor(0xFF00E5FF);
+        cv.drawRect(sb.left,sb.top,sb.left+sb.width()*sf,sb.bottom,p);
+        text(cv,"SHIELD "+Math.round(shield.hp)+" HP • "+Math.ceil((shield.untilMs-now)/1000.0)+"s",
+          W/2,H*0.20f,2.9f,0xFF00E5FF,Paint.Align.CENTER,true);}
       if(torchOn&&(!cameraActive||!flashAvailable)){p.setColor(0x33FFF9C4);cv.drawRect(0,0,W,H,p);}
       if(now<flashScreenUntil){p.setColor(0xE6FFFFFF);cv.drawRect(0,0,W,H,p);
         text(cv,"FLASHED!",W/2,H*0.5f,7,0xFF37474F,Paint.Align.CENTER,true);}
@@ -1325,13 +1495,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.5f);
         p.setColor(personRatio>0.18f?0xFF69F0AE:0x88FFFFFF);
         cv.drawRect(W*(aimX()-.12f),H*(aimY()-.16f),W*(aimX()+.12f),H*(aimY()+.16f),p);p.setStyle(Paint.Style.FILL);
-        text(cv,personRatio>0.18f?"PERSON DETECTED — FIRE!":"Aim at opponent's body",W/2,H*0.16f,3.2f,personRatio>0.18f?0xFF69F0AE:0xFFFFFFFF,Paint.Align.CENTER,true);}
+        text(cv,personRatio>0.18f?"PERSON DETECTED — FIRE!":"Aim at opponent's body",W/2,H*0.195f,3.1f,personRatio>0.18f?0xFF69F0AE:0xFFFFFFFF,Paint.Align.CENTER,true);}
       // projectiles
       for(Proj pr:projs){p.setColor(pr.w.color);float sz=U*(pr.w.kind==Weapons.Kind.HOMING?2.6f:1.7f);
         cv.drawCircle(pr.x*W,pr.y*H,sz,p);
         if(pr.w.kind==Weapons.Kind.HOMING){p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFF8A65);cv.drawCircle(pr.x*W,pr.y*H,sz*1.9f,p);p.setStyle(Paint.Style.FILL);}}
       for(Particle pt:parts){p.setColor((pt.color&0x00FFFFFF)|((int)(200*Math.max(0,pt.life/pt.maxLife))<<24));
         cv.drawCircle(pt.x*W,pt.y*H,pt.size*U*0.35f,p);}
+      for(Tracer tr:tracers){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.55f);
+        p.setColor((tr.color&0x00FFFFFF)|((int)(220*Math.max(0,Math.min(1,tr.life/0.14f)))<<24));
+        cv.drawLine(tr.x1*W,tr.y1*H,tr.x2*W,tr.y2*H,p);p.setStyle(Paint.Style.FILL);}
       drawGun(cv);
       // sniper scope
       if(aimHeld&&weapon().zoom>=2.5f){p.setColor(0xE6000000);Path mask=new Path();mask.setFillType(Path.FillType.EVEN_ODD);
@@ -1381,40 +1554,45 @@ public class MainActivity extends Activity implements SensorEventListener {
     void drawHud(Canvas cv,long now){
       Weapons.W w=weapon();
       // top-centre score (safe-area aware, clear of chat/pause)
-      panel(cv,new RectF(mapX(0.32f),mapY(0.015f),mapX(0.68f),mapY(0.085f)),0xAA0B1C2A,0xFF00B8D4);
-      String score=matchType.equals("dm")?("TAGS  "+tagsP+" — "+tagsO+"  •  first to 5"):
+      panel(cv,new RectF(mapX(0.30f),mapY(0.012f),mapX(0.70f),mapY(0.098f)),0xAA0B1C2A,0xFF00B8D4);
+      String score=matchType.equals("dm")?("TAGS  "+tagsP+" — "+tagsO):
         ("ROUND "+round+"   •   "+winsP+" — "+winsO+"   •   best of 3");
-      text(cv,score,W/2,mapY(0.062f),3.4f,0xFFFFFFFF,Paint.Align.CENTER,true);
-      if(streak>=2)text(cv,"STREAK x"+streak,W/2,mapY(0.115f),3.2f,0xFFFFD740,Paint.Align.CENTER,true);
-      if(now<uavUntil)text(cv,"UAV ACTIVE",W/2,mapY(0.15f),2.9f,0xFF00E5FF,Paint.Align.CENTER,true);
+      text(cv,score,W/2,mapY(0.052f),3.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      String modeLine=(multi?(publicMode?"AUTO PUBLIC • ONLINE":connectKind.equals("lan")?"SAME ROOM • OFFLINE LAN":"FRIEND • ONLINE"):"PRACTICE • OFFLINE")
+        +(matchType.equals("dm")?"  •  "+GameLogic.clockLabel(GameLogic.dmRemainingMs(dmTimeIdx,matchStart,now)):"")
+        +(multi&&net!=null?"  •  "+net.transport.toUpperCase(Locale.US):"")
+        +(streak>=2?"  •  STREAK x"+streak:"")+(now<uavUntil?"  •  UAV":"");
+      text(cv,modeLine,W/2,mapY(0.088f),2.45f,0xFFB0BEC5,Paint.Align.CENTER,false);
       // radar under pause button, top-left
-      float rx=mapX(0.075f),ry=mapY(0.155f),rr=U*6.2f;
+      float rx=mapX(0.065f),ry=mapY(0.145f),rr=U*5.2f;
       p.setColor(0xAA0B1C2A);cv.drawCircle(rx,ry,rr,p);
       p.setStyle(Paint.Style.STROKE);p.setColor(0xFF00B8D4);p.setStrokeWidth(U*0.3f);cv.drawCircle(rx,ry,rr,p);cv.drawCircle(rx,ry,rr*0.55f,p);p.setStyle(Paint.Style.FILL);
       p.setColor(0xFF69F0AE);cv.drawCircle(rx,ry,U*0.9f,p);
       for(Target t:targets)if(t.alive){p.setColor(colorblind?0xFFFF9800:0xFFFF5252);
         cv.drawCircle(rx+(t.x-0.5f)*rr*1.7f,ry+(t.y-0.46f)*rr*1.7f,U*1.0f,p);}
       // HP + armor below radar (never under gameplay buttons by default)
-      RectF hpBar=new RectF(mapX(0.025f),mapY(0.225f),mapX(0.285f),mapY(0.258f));
+      RectF hpBar=new RectF(mapX(0.025f),mapY(0.215f),mapX(0.265f),mapY(0.248f));
       panel(cv,hpBar,0xAA000000,0xFFFFFFFF);
       p.setColor(playerHp>170?0xFF69F0AE:0xFFFF5252);
       cv.drawRect(hpBar.left,hpBar.top,hpBar.left+hpBar.width()*Math.max(0,playerHp/500f),hpBar.bottom,p);
       text(cv,"HP "+Math.round(playerHp)+" / 500",hpBar.left+U*1.5f,hpBar.bottom-U*1.0f,2.9f,0xFFFFFFFF,Paint.Align.LEFT,true);
-      if(playerArmor>0){RectF ab=new RectF(mapX(0.025f),mapY(0.262f),mapX(0.285f),mapY(0.284f));
+      if(playerArmor>0){RectF ab=new RectF(mapX(0.025f),mapY(0.252f),mapX(0.265f),mapY(0.274f));
         panel(cv,ab,0xAA000000,0xFF80DEEA);
         p.setColor(0xFF80DEEA);cv.drawRect(ab.left,ab.top,ab.left+ab.width()*(playerArmor/200f),ab.bottom,p);
         text(cv,"ARMOR "+Math.round(playerArmor),ab.left+U*1.5f,ab.bottom-U*0.35f,2.1f,0xFF06222B,Paint.Align.LEFT,true);}
-      // kill feed top-right, clear of weapon buttons (which start lower)
-      float fy=mapY(0.045f);for(int i=0;i<feed.size()&&i<4;i++){if(now-feedAt.get(i)>6000)continue;
-        text(cv,feed.get(i),mapX(0.975f),fy,2.55f,0xE6FFFFFF,Paint.Align.RIGHT,false);fy+=U*4.0f;}
+      // kill feed: max 2 short lines, bottom-left above cover row — never over buttons/text
+      float fy=mapY(0.885f);int shown=0;
+      for(int i=0;i<feed.size()&&shown<2;i++){if(now-feedAt.get(i)>4500)continue;
+        String fl=feed.get(i);if(fl.length()>44)fl=fl.substring(0,44)+"…";
+        text(cv,fl,mapX(0.025f),fy,2.45f,0xE6FFFFFF,Paint.Align.LEFT,false);fy-=U*3.8f;shown++;}
       if(fpsOn)text(cv,fpsShown+" FPS",mapX(0.16f),mapY(0.045f),2.7f,0xFF69F0AE,Paint.Align.LEFT,true);
       if(multi&&netPingMs>=0)text(cv,"PING "+netPingMs+"ms",mapX(0.16f),mapY(0.08f),2.7f,netPingMs<120?0xFF69F0AE:0xFFFFCC80,Paint.Align.LEFT,true);
       // weapon + ammo readout: own panel, clear of buttons/scan by default
-      RectF ammoPanel=new RectF(mapX(0.625f),mapY(0.895f),mapX(0.795f),mapY(0.982f));
+      RectF ammoPanel=new RectF(mapX(0.700f),mapY(0.900f),mapX(0.885f),mapY(0.978f));
       panel(cv,ammoPanel,0xAA0B1C2A,MagLow()?0xFFFF5252:0xFF00B8D4);
       String ammo=w.kind==Weapons.Kind.MELEE?"∞":magAmmo[curWeapon]+" / "+reserveAmmo[curWeapon];
-      text(cv,w.name,ammoPanel.centerX(),mapY(0.925f),3.1f,w.color,Paint.Align.CENTER,true);
-      text(cv,ammo,ammoPanel.centerX(),mapY(0.968f),5.2f,MagLow()?0xFFFF5252:0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,w.name,ammoPanel.centerX(),mapY(0.930f),2.9f,w.color,Paint.Align.CENTER,true);
+      text(cv,ammo,ammoPanel.centerX(),mapY(0.970f),4.8f,MagLow()?0xFFFF5252:0xFFFFFFFF,Paint.Align.CENTER,true);
       boolean empty=GameLogic.ammoEmpty(w,magAmmo[curWeapon],reserveAmmo[curWeapon]);
       boolean low=GameLogic.ammoLow(w,magAmmo[curWeapon],reserveAmmo[curWeapon]);
       if(reloading)text(cv,"RELOADING...",W/2,H*0.66f,3.6f,0xFFFFCC80,Paint.Align.CENTER,true);
@@ -1431,7 +1609,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       hudBtn(cv,"grenade_type","TYPE: "+grenadeType.toUpperCase(Locale.US),0xFF00B8D4,false);
       hudBtn(cv,"cover",inCover!=null?"LEAVE":"COVER",inCover!=null?0xFF69F0AE:0xFF00B8D4,inCover!=null);
       hudBtn(cv,"crouch",crouch?"STAND":"CROUCH",crouch?0xFF69F0AE:0xFF00B8D4,crouch);
-      hudBtn(cv,"shield","SHIELD x"+shieldsLeft,0xFF00B8D4,now<shieldUntil);
+      hudBtn(cv,"shield","SHIELD x"+shieldsLeft,0xFF00B8D4,shield.up(now));
       hudBtn(cv,"decoy","DECOY x"+decoysLeft,0xFF00B8D4,now<decoyUntil);
       hudBtn(cv,"ping_marker","PING",0xFF00B8D4,false);
       hudBtn(cv,"chat","CHAT",0xFF00B8D4,chatOpen);
@@ -1497,8 +1675,8 @@ public class MainActivity extends Activity implements SensorEventListener {
       else for(Target t:targets){text(cv,t.name+" (Bot)",W*0.24f,y,3.6f,0xFFFFFFFF,Paint.Align.LEFT,true);
         text(cv,"Tagged you "+(deathsP>0?"":"")+"• HP left "+Math.round(Math.max(0,t.hp)),W*0.76f,y,3.2f,0xFFFF8A65,Paint.Align.RIGHT,false);y+=U*7f;}
       text(cv,"MVP: "+(tagsP>=tagsO?playerName:(multi&&net!=null?net.peerName:"Bots"))+"  •  Best streak x"+bestStreak,W/2,H*0.695f,3.2f,0xFFFFD740,Paint.Align.CENTER,true);
-      text(cv,statsLine(),W/2,H*0.74f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
-      if(rematchMine&&multi&&!rematchPeer)text(cv,"Waiting for opponent to accept rematch...",W/2,H*0.75f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
+      text(cv,statsLine(),W/2,H*0.745f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
+      if(rematchMine&&multi&&!rematchPeer)text(cv,"Waiting for opponent to accept rematch...",W/2,H*0.785f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
       btns(cv,UiLayout.result(),null);}
 
     // touch
@@ -1506,6 +1684,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       int act=e.getActionMasked();int idx=e.getActionIndex();int pid=e.getPointerId(idx);
       float x=e.getX(idx),y=e.getY(idx);
       if(act==MotionEvent.ACTION_DOWN||act==MotionEvent.ACTION_POINTER_DOWN){
+        if(screen==Screen.SPLASH){screen=Screen.MENU;return true;}
         if(screen==Screen.SETTINGS){float[] tr=UiLayout.SENS_TRACK;
           RectF track=new RectF(mapX(tr[0]),mapY(tr[1]),mapX(tr[0]+tr[2]),mapY(tr[1]+tr[3])+U*4);
           if(track.contains(x,y)){pointerRole.put(pid,"sens");setSens(x,track);return true;}}
@@ -1536,8 +1715,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             hudLayout.move(hudSelected,editorNormX(px)+hudDragDX,editorNormY(py)+hudDragDY,
               W/Math.max(1f,H),hudGlobalScale(),new float[]{safeL,safeT,safeR,safeB});}
           else if("aimdrag".equals(role)&&activeGameplay()){float[] last=pointerLast.get(id);
-            if(last!=null){crossX=GameLogic.clamp(crossX+(px-last[0])/W*1.6f*sensitivity/(aimHeld?zoom:1f),0.02f,0.98f);
-              crossY=GameLogic.clamp(crossY+(py-last[1])/H*1.6f*sensitivity/(aimHeld?zoom:1f),0.05f,0.95f);}
+            if(last!=null){aim.crossX=GameLogic.clamp(aim.crossX+(px-last[0])/W*1.6f*sensitivity/(aimHeld?zoom:1f),0.02f,0.98f);
+              aim.crossY=GameLogic.clamp(aim.crossY+(py-last[1])/H*1.6f*sensitivity/(aimHeld?zoom:1f),0.05f,0.95f);}
             pointerLast.put(id,new float[]{px,py});}
           else if("joy".equals(role)&&activeGameplay())updateJoy(px,py);
           else if("sens".equals(role)){float[] tr=UiLayout.SENS_TRACK;

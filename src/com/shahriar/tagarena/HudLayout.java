@@ -18,23 +18,23 @@ public final class HudLayout {
 
   // Order is draw order; hit-testing walks in reverse (topmost first).
   private static final Object[][] DEFAULTS={
-    {"joystick","DODGE",0.115f,0.750f,11f,11f,true},
-    {"cover","COVER",0.255f,0.855f,5.4f,3.1f,false},
-    {"crouch","CROUCH",0.350f,0.855f,5.4f,3.1f,false},
-    {"shield","SHIELD",0.445f,0.855f,5.4f,3.1f,false},
-    {"decoy","DECOY",0.540f,0.855f,5.4f,3.1f,false},
-    {"ping_marker","PING",0.625f,0.855f,4.6f,3.1f,false},
-    {"scan","SCAN FLOOR",0.475f,0.950f,13.5f,3.2f,false},
-    {"grenade_type","GRENADE TYPE",0.775f,0.350f,8.2f,3.4f,false},
-    {"grenade","GRENADE",0.775f,0.445f,8.2f,3.4f,false},
-    {"wheel","WEAPONS",0.900f,0.445f,8.2f,3.4f,false},
-    {"switch","SWITCH",0.775f,0.545f,8.2f,3.4f,false},
-    {"reload","RELOAD",0.900f,0.545f,8.2f,3.4f,false},
-    {"aim","AIM",0.760f,0.755f,7.0f,7.0f,true},
-    {"fire","FIRE",0.900f,0.730f,10.5f,10.5f,true},
-    {"chat","CHAT",0.075f,0.320f,6.5f,3.2f,false},
-    {"pause","PAUSE",0.045f,0.050f,5.2f,3.4f,false},
-    {"night","NIGHT",0.925f,0.200f,6.5f,3.2f,false},
+    {"joystick","DODGE",0.090f,0.750f,9.5f,9.5f,true},
+    {"cover","COVER",0.195f,0.935f,4.4f,2.7f,false},
+    {"crouch","CROUCH",0.285f,0.935f,4.4f,2.7f,false},
+    {"shield","SHIELD",0.375f,0.935f,4.4f,2.7f,false},
+    {"decoy","DECOY",0.465f,0.935f,4.4f,2.7f,false},
+    {"scan","SCAN FLOOR",0.600f,0.935f,9.5f,2.8f,false},
+    {"grenade_type","TYPE",0.820f,0.330f,5.2f,2.8f,false},
+    {"grenade","GRENADE",0.820f,0.415f,5.2f,2.8f,false},
+    {"wheel","WEAPONS",0.935f,0.415f,5.2f,2.8f,false},
+    {"switch","SWITCH",0.820f,0.500f,5.2f,2.8f,false},
+    {"reload","RELOAD",0.935f,0.500f,5.2f,2.8f,false},
+    {"aim","AIM",0.760f,0.760f,6.5f,6.5f,true},
+    {"fire","FIRE",0.920f,0.720f,9.5f,9.5f,true},
+    {"chat","CHAT",0.940f,0.135f,5.2f,2.7f,false},
+    {"ping_marker","PING",0.940f,0.215f,5.2f,2.7f,false},
+    {"night","NIGHT",0.940f,0.295f,5.2f,2.7f,false},
+    {"pause","PAUSE",0.042f,0.045f,4.6f,3.0f,false},
   };
 
   private final LinkedHashMap<String,Control> controls=new LinkedHashMap<String,Control>();
@@ -54,10 +54,7 @@ public final class HudLayout {
 
   /** Mirror the gameplay cluster for left-handed play; scan stays centred. */
   public void applyLeftHandedPreset(){
-    for(Control c:controls.values()){
-      if(c.action.equals("scan"))continue;
-      c.cx=1f-c.cx;
-    }
+    for(Control c:controls.values())c.cx=1f-c.cx;
   }
   public void reset(boolean fireRight){
     HudLayout d=defaults(fireRight);controls.clear();controls.putAll(d.controls);
@@ -95,7 +92,7 @@ public final class HudLayout {
   public void setOpacity(String action,float opacity){Control c=get(action);if(c!=null)c.opacity=clamp(opacity,0.35f,1f);}
 
   public String serialize(){
-    StringBuilder s=new StringBuilder("TAHUD1");
+    StringBuilder s=new StringBuilder("TAHUD2");
     for(Control c:controls.values()){
       s.append(';').append(c.action).append(',')
        .append(fmt(c.cx)).append(',').append(fmt(c.cy)).append(',')
@@ -106,7 +103,7 @@ public final class HudLayout {
   /** Tolerant parse: unknown/malformed entries are ignored, missing controls keep defaults. */
   public static HudLayout parse(String raw,boolean fireRight){
     HudLayout h=defaults(fireRight);
-    if(raw==null||!raw.startsWith("TAHUD1"))return h;
+    if(raw==null||!raw.startsWith("TAHUD2"))return h;
     String[] parts=raw.split(";");
     for(int i=1;i<parts.length;i++){
       String[] f=parts[i].split(",");

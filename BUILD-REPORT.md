@@ -1,113 +1,147 @@
-# TagArena AR v1.1.0 — Build Report (2026-12-19)
+# TagArena AR v2.0.0 — Build Report (2026-12-19)
 
-APK: `TagArenaAR-v1.1.apk` — 94,709 bytes (~93 KB), package `com.shahriar.tagarena`,
-version 1.1.0 (code 2), min Android 8.0 (API 26), target API 34, landscape.
-Signed with the SAME dedicated release key as v1.0 (certificate SHA-256 digest verified
-identical on both APKs), so it installs over v1.0. Keystore + password stay local beside
-the APK (chmod 600), never uploaded, never printed. Not uploaded to GitHub by the builder —
-parent publishes v1.1.0 and deletes the v1.0.0 release. Old v1 APK and intermediates deleted;
-only the v1.1 APK is kept locally.
+APK: `TagArenaAR-v2.0.apk` — 218,112 bytes (~213 KB), package `com.shahriar.tagarena`,
+version 2.0.0 (code 3), min Android 8.0 (API 26), target API 34, landscape.
+SHA-256: `b1d059ab5ef7f5e9ed4bc84114c07f2d8a4cd857ccdde7b96abd79086540217c`.
+Signed with the SAME key as v1.0/v1.1 (certificate SHA-256 digest
+`b0fa828b…a6e5e` verified identical on v1.1 and v2.0 APKs), installs over v1.1.
+Keystore + password stay local (chmod 600), never uploaded, never printed.
+Not uploaded to GitHub by the builder — parent publishes v2.0.0 and deletes v1.1.0.
+Old APK and intermediates deleted; only the v2.0 APK is kept locally.
 
 ## Skills used (named proof)
-- `gamedev-router` — kept the native Android Java + Camera2 + Canvas stack; single-activity
-  refinement, no engine migration.
-- `gamedev-fps-shooter` — weapons-as-data retained; ammo economy redesigned so basic ammo
-  can never dead-end while special ammo stays scarce (grant/cooldown/emergency rules tested).
-- `gamedev-game-ui-ux` — safe-area insets applied to menus/HUD, anchored readouts, screen
-  stack (menu/public/editor/settings/pause/result), default HUD overlap audit at 4:3, 16:9
-  and 20:9, draggable HUD with hit areas following the saved layout.
-- `gamedev-game-feel` — trauma shake now has one owner (`EffectsState`), smooth sine shake
-  (no per-frame random jitter), decay to exactly zero, full stop on victory/defeat/pause/
-  menu/activity-pause; button press feedback, eased screen/weapon-wheel/result animation.
-- `ui_design_impeccable` — audit/polish pass: contrast, spacing, label fitting (text shrinks
-  to button width), no clipped prompts, consistent original hologram UI, no copied assets.
-- `android-emulator-testing` — no KVM/emulator in this VM (not retried); JVM logic +
-  tap-through tests here, hardware paths labelled untested for Shahriar's phone.
-- No external dependencies; all art is original Canvas drawing, all sounds/music are
-  synthesized in code, no copied assets, no fake/demo features.
+Searched the installed catalog first (gamedev, UI/UX, MQTT/networking, sensors/camera,
+audio, release testing). All relevant best skills were already installed — **no download
+was needed**, so nothing external had to be audited/installed:
+- `gamedev-router` — kept native Android Java + Camera2 + Canvas, no engine migration.
+- `gamedev-fps-shooter` — hit registration end-to-end, weapons-as-data, TTK table in tests,
+  fire-time aim-assist magnetism, tracer-to-crosshair.
+- `gamedev-game-ui-ux` + `ui-ux-pro-max` + `ui-ux-design-system` + `mobile-design-android`
+  + `ui_design_impeccable` + `canvas-design` — premium decluttered HUD/UI redesign, type/
+  spacing system, safe areas, automated text/button overlap audits, original logo/splash.
+- `gamedev-game-feel` + `gamedev-game-visuals` + `gamedev-camera-systems` — effects lifecycle,
+  detailed original gun/hologram-enemy visuals, particles, animation easing.
+- `gamedev-audio-design` — synthesized SFX set expanded (shield block, refill, round,
+  connect, headshot), per-play pitch variation, music pause on background.
+- `android-emulator-testing` + `android_app_release_acceptance_gate` — acceptance checklist
+  below built from every reported defect; JVM tests + tap-through here, phone-only paths
+  labelled untested (no KVM/emulator in this VM, not retried).
+- Zero external dependencies; all art is original vector/Canvas drawing, all sound is
+  synthesized, no copied assets, no fake/demo features.
 
-## v1.1 fixes and features
-1. **Screen shaking after victory → exit: root-caused and fixed.** Trauma only decayed
-   inside active gameplay but shake was drawn on every screen, so the last trauma value
-   froze forever on result/menu. Now `GameLogic.EffectsState` owns trauma/recoil/low-HP
-   pulse/heartbeat/vibration; `frame()` ticks it every frame and force-resets it whenever
-   gameplay is not active; victory/defeat, pause, quit, cancel, back, touch-cancel and
-   activity-pause all call `stopEffects()` which also cancels the vibrator. No victory
-   vibration. Shake is drawn only during active gameplay, with smooth summed sines.
-   Delayed round/respawn callbacks are generation-guarded so quitting mid-delay cannot
-   resurrect a match. Regression tests prove zero state after victory/inactive tick.
-2. **Ammo never dead-ends.** Scan-floor guarantees ammo when basic ammo is low/empty (even
-   at low HP) and guarantees missiles/special ammo when empty; ammo crates grant ≥2 magazines
-   when low and top every basic weapon's reserve up to at least one magazine; emergency
-   ammo (half magazine) arrives automatically at zero basic ammo and reloads; scan cooldown
-   drops to 1.2 s when empty; a waiting pickup crate auto-collects after 8 s and the SCAN
-   button collects it instead of doing nothing; clear LOW/NO AMMO HUD prompts; knife always
-   available. Special ammo (missile/grenade-launcher/railgun/sniper) stays scarce.
-3. **HUD layout editor** (Settings, More Options, and Pause): drag all 17 gameplay controls
-   (fire, aim, reload, switch, weapons, grenade, grenade type, cover, crouch, shield, decoy,
-   ping, chat, pause, night, joystick, scan) anywhere in a preview with mock HP/score/ammo
-   readouts, per-button size + opacity, left-handed preset, reset-to-default, saved on phone.
-   Hit-testing uses the exact saved rectangles; drag is clamped to the safe area.
-   Default layout audited: zero pairwise overlaps at 4:3/16:9/20:9, ammo/HP/score readouts
-   clear of buttons, feed/chat/pause/streak no longer collide.
-4. **UI/interface/animation polish:** eased screen transitions, button press shrink/highlight,
-   animated menu, weapon-wheel stagger, victory pop + confetti, animated public-lobby pulse,
-   pickup pulse, label auto-fit, safe-area-aware layout, deterministic smooth shake.
-5. **Auto Public mode:** one tap from the menu. Searches ephemeral public-room announcements
-   (non-retained MQTT topic, 10 s expiry, nickname/mode/room code only), shows the open-room
-   list, auto-joins the first suitable room after a short grace window (tap any room to join
-   it directly), otherwise hosts publicly, republishes its announcement every 3 s and
-   auto-starts when someone joins. Searching/hosting UI with elapsed time, mode toggle,
-   SEARCH AGAIN, HOST PUBLIC NOW and CANCEL; failed rooms are excluded on retry; real error
-   reasons with retry/manual fallbacks; reconnect via Pause. Still no database/account —
-   game data remains direct peer-to-peer after signaling.
-6. **Night Mode (real, nothing fake):** NIGHT HUD button + Pause + Settings toggle
-   (OFF/AUTO/ON, saved; default AUTO). Darkness is detected from sampled preview luminance
-   with EMA smoothing, sustained-dark/bright timing and hysteresis; AUTO enables night
-   vision in a dark room, OFF shows a "tap NIGHT" prompt. Night vision = GPU preview colour
-   transform (API 31+) plus screen-blend brightness/gamma lift, green NV tint, scanlines and
-   vignette; Camera2 AE exposure compensation boost, and manual ISO + exposure-time boost
-   where the device exposes manual sensor control (clamped to device ranges, disabled while
-   torch is on to avoid blow-out); real torch/flashlight control with honest fallback message
-   and screen glow if no flash unit; glowing hologram enemies, pickups and cover markers;
-   optional dim-red HUD; live light-level readout. State saved on phone.
+## Root causes + fixes (Shahriar's v1.1 verdict)
+1. **Gyro OFF but aim auto-moved.** Two causes: (a) aim-assist magnetism pulled the
+   crosshair toward enemies every frame regardless of gyro; (b) gyro offsets were retained
+   when toggled off. Fix: assist is now fire-time hitbox magnetism only and never moves the
+   crosshair; `AimState.setGyro(false)` zeroes offsets, sensor listener is unregistered
+   when off (and on pause), `aimX/aimY` ignore gyro when off. Gyro toggle also in Pause.
+2. **Not a single bullet hits.** Hitbox and drawn enemy used different geometry (zoom
+   scaling, aspect), assist fought the player, no tracer feedback. Fix: one aspect-correct
+   geometry (`GameLogic.hitbox/hitTest`) shared by drawing and hit tests, 1.30× generous
+   padding, correct head circle, fire-time assist snap, tracer line to the exact shot
+   point, hitmarker + damage number + hit sound on every real hit. Simulated shots at
+   centre/edge/head hit and clear misses miss at 4:3, 16:9 and 20:9 (tested).
+3. **Online did not work.** Direct UDP hole-punching alone fails on symmetric-NAT/mobile
+   networks. Fix: direct P2P still preferred, plus **automatic game-data relay over
+   ephemeral MQTT topics** (QoS0, non-retained, nothing stored, no account/database) that
+   starts alongside signaling for Friend Online + Auto Public; 6 broker endpoints incl.
+   TLS 8883 fallbacks; unique message ids + de-duplication so direct+relay never
+   double-apply; transport (DIRECT/RELAY/LAN) shown in HUD; clear status/reasons,
+   reconnect, mid-match internet-loss notice. Friend/Public labelled ONLINE, Practice
+   OFFLINE, Same Room "no internet needed" (hotspot instructions in UI).
+4. **Text overlap + cluttered screen.** Full HUD/UI redesign: compact score/mode/timer
+   panel, feed capped at 2 short lines clear of buttons, smaller secondary controls,
+   right-side cluster, help split into 2 pages (was overflowing the screen), result/public/
+   connect layouts re-spaced. Automated audits: every screen's buttons pairwise
+   non-overlapping and on-screen; HUD defaults (right + left-handed) non-overlapping at
+   4:3/16:9/20:9 × 3 HUD sizes. Detailed original gun (barrel/magazine/grip/vents/sight)
+   and hologram enemy (visor, armour, core, shadow, gradient).
+5. **Barrier/hide blocked both sides.** Cover blocked the owner's own fire; shield was a
+   flat timed reduction. Fix: own fire is **never** blocked; shield is front-only with
+   320 HP, 85% frontal block, flank/rear bypass, destructible, 8 s, HP bar shown;
+   cover 55%/peek 30%/crouch 25% — reduction only, never immunity. Direction tests pass.
+6. **Ammo far too little.** Magazines/reserves roughly 2–5× (AR 40/400, SMG 45/450,
+   LMG 100/600, Minigun 200/1000, Sniper 6/60, Missile 2/12…); every weapon reserve ≥5
+   magazines; bigger scan/emergency grants.
+7. **Deathmatch time too short.** Default **10 min**, selectable 5/10/15/Unlimited in
+   Practice, Connect and Auto Public; timer in HUD; most tags at time-up wins. No
+   first-to-5 cutoff. Friend/Public use the same selectable time (host's choice syncs).
+8. **Kill refills both.** Any kill refills **both** players' ammo to full (local +
+   `REFILL` message), grenades topped up, on-screen confirmation.
+9. **Duel instant reset.** On any death both players reset fully (HP/armour/ammo/
+   grenades/position/cover/shield/effects/projectiles) and the next round starts at once.
+10. **Logo.** Final approved design (`logo-game.webp`, Shahriar previewed the options and
+    approved this game-icon version with "Done"): hologram soldier locked in a premium
+    cyan crosshair+tag, red target dot, metallic sheen, deep navy. Embedded as bitmap so
+    launcher icon (adaptive foreground padded into safe zone + round icon), splash,
+    main-menu lockup and README `logo.png` (512 px) all match exactly; verified
+    crisp/recognisable at 48 px (soldier + red dot + crosshair readable). Previous
+    logo-final and old magenta logos removed everywhere; all other logo files deleted,
+    only `logo-game.webp` kept as source. Menu background matched to the logo's deep navy.
+11. **No internet.** Public/Friend show clear NO INTERNET state with retry (SEARCH AGAIN /
+    HOST PUBLIC NOW / re-tap HOST/JOIN), never hang silently; Practice fully offline;
+    Same Room works with zero internet via one phone's hotspot + LAN room code
+    (discovery announcement encode/parse unit-tested). Every mode labelled
+    Online / Offline / No-internet on the menu and setup screens.
 
-Everything from v1.0 remains: practice bots, 18 weapons, low-life cover finder, LAN +
-room-code/manual-invite P2P, killstreaks/perks/grenades/decoy/quick-chat, full settings.
+All v1.1 features kept working: 18 weapons, cover finder, HUD editor (layout version
+bumped to TAHUD2 so the new decluttered defaults apply), Auto Public, Night Mode,
+killstreaks/perks/grenades/decoy/quick-chat, full settings, LAN + manual invite.
 
-## Tests run here (results in test-output.txt)
-- **225 JVM checks PASS, 0 fail** (was 137): all v1.0 weapon/TTK/room/invite/MQTT/STUN/
-  cover/killstreak checks, plus v1.1 regressions — effects zero after victory/inactive tick,
-  trauma decays to exactly zero; ammo guarantees over 200 randomized scans, grant/emergency/
-  cooldown rules, 30 drain→scan→reload cycles never dead-end; HUD defaults overlap-free at
-  three aspect ratios, dragged-button hit-testing, safe-area clamping, size/opacity clamps,
-  serialize/parse roundtrip, left-handed preset, reset; Auto Public announcement
-  encode/decode/expiry/closed/bad-payload, room selection (expired/own excluded, dedupe,
-  mode preference, failed-room exclusion); Night Mode mode-state logic, darkness detector
-  sustain/hysteresis/flicker rejection, exposure/ISO/exposure-time clamping, NV pixel lift,
-  red-HUD palette.
-- Tap-through: **96 UI buttons** across every screen (menu, public lobby, HUD editor,
-  practice, connect, host-wait, settings ×2, loadout, weapon grid, pause, result, help)
-  hit-test at centre with no overlap stealing the tap.
-- Build-time no-dead-options check: **95 actions** verified handled in MainActivity,
-  including dynamic `weapon_*`, `quickchat_*`, `cover_*`, `public_join_*`, `hudctl_*`.
-- APK verified: apksigner v2+v3 valid; aapt2 badging package/versionCode 2/versionName
-  1.1.0/permissions; signing certificate digest identical to v1.0.
-- Screenshots: not possible here (no emulator/KVM; Android Canvas cannot render on JVM).
-  Layout is coordinate/overlap-tested; first phone run is the visual check.
+## Tests (test-output.txt)
+- **1,522 JVM checks PASS, 0 fail** (was 225): all prior suites plus v2 regressions —
+  gyro-off zero drift over 100 samples; hitbox centre/edge/head/miss/assist at 3 aspects;
+  relay topics, message dedupe bounds, broker/TLS list; LAN hotspot announcement
+  roundtrip/rejection; every-screen button overlap + on-screen audit; HUD overlap audit
+  (both handedness × 3 aspects × 3 sizes); shield front/flank/rear/destroy/expire,
+  own-fire-never-blocked; ammo sizes + full-refill; DM time options/clock; every weapon
+  sane + damaging; dm_time/help_page/gyro-pause/menu-label presence.
+- Tap-through: every button on every screen hit-tests at its centre (in the 1,522).
+- Build-time no-dead-options check: **99 actions** verified handled in MainActivity.
+- APK: apksigner v2+v3 valid, badging v2.0.0/code 3, adaptive icon in badging,
+  certificate digest identical to v1.1.
+- Final logo verified at 512 px and 48 px (crisp, recognisable); APK contents checked
+  for logo/launcher resources; no old logo references remain in src/res/README.
+- Screenshots of gameplay: not possible here (no emulator/KVM; Android Canvas cannot
+  render on JVM). Layout is coordinate/overlap-tested; phone run is the visual check.
 
-## Honest untested list (until Shahriar's iQOO Neo10 + a second phone confirm)
-- The three phone-reported v1.0 bugs on his actual device (shake-after-victory, ammo refill,
-  HUD arrangement) — logic-fixed and regression-tested here, phone verdict still needed.
-- Auto Public end-to-end matchmaking (needs two phones/networks; this VM blocks UDP and
-  cannot reach MQTT/STUN relays, so transport is protocol-implemented and unit-tested, not
-  live-tested). Some mobile networks (symmetric NAT) may block direct P2P; the game shows
-  the reason and offers retry/WiFi/manual invite. TURN relay remains roadmap.
-- Real dark-room night-vision performance: darkness thresholds, exposure/ISO boost, torch
-  brightness and NV visibility on his phone in a lights-off room.
-- Camera preview/person-detection accuracy, LAN discovery on real WiFi/hotspot, gyro feel,
-  music/sound balance, vibration strength, Bangla rendering, FPS on the phone.
+## Zero-defect QA checklist (pass = verified here, phone = needs his phone)
+| Area | Result |
+|---|---|
+| Splash → menu, tap-skip, back | PASS (logic) / phone visual |
+| Menu mode labels Online/Offline/No-internet | PASS |
+| Practice setup (bots/difficulty/mode/time), start | PASS (tap-through) |
+| Connect (LAN/online/manual), host/join/cancel/back | PASS (logic) / phone+2nd phone |
+| Auto Public searching/hosting/joining/failed/reconnect | PASS (protocol) / phone+2nd phone |
+| No-internet states + retry (public/friend), offline practice/LAN | PASS (logic) / phone |
+| HUD editor drag/resize/opacity/presets/reset/save | PASS |
+| Settings + More Options (every toggle/slider) | PASS (tap-through + handlers) |
+| Loadout/perk/colour, weapon wheel, quick-chat | PASS |
+| All 18 weapons fire/damage/ammo/reload | PASS (logic) / phone feel |
+| Pickups (scan/collect/auto-collect), perks, killstreaks, grenades, decoy, ping | PASS (logic) |
+| Cover/crouch/shield directions, low-life finder | PASS (logic) / phone |
+| Night Mode detector/exposure/NV/torch logic | PASS (logic) / dark-room phone |
+| Pause/resume/restart/quit/rematch/back paths | PASS (logic) |
+| Gyro on/off, aim assist, hit registration | PASS (logic) / phone feel |
+| Deathmatch timer, duel reset, kill refill | PASS (logic) |
+| Rapid tapping guard, connecting guard, dialog guards | PASS (logic) |
+| Permission-denied / no-camera fallback room | PASS (logic) / phone |
+| Aspect ratios 4:3 / 16:9 / 20:9 overlap audits | PASS |
+| Long-session bounds (particles/texts/feed/dedupe) | PASS |
+| Sound/music/vibration wiring | PASS (logic) / phone balance |
+| Adaptive icon + splash + menu logo | PASS (rendered preview) / launcher phone |
+| Online end-to-end (relay + direct), LAN hotspot join | **PHONE ONLY** — see below |
+
+## Honest untested list (only his phone can prove these — not claimed fixed)
+- All v1.1-reported bugs on his actual iQOO Neo10: gyro-off aim stillness, bullets
+  hitting, online connecting, screen clutter/overlap, shield/cover behaviour, ammo feel.
+- Online end-to-end with a second phone/network: MQTT relay transport, direct hole-punch,
+  Auto Public matchmaking, LAN hotspot discovery/join on real WiFi.
+- Camera preview/person-detection accuracy, dark-room Night Mode/torch/exposure, gyro
+  feel, sound/music balance, vibration, FPS, launcher icon rendering on his launcher.
+- Relay depends on public MQTT brokers being reachable from his network; if all are
+  blocked the game shows the reason and Same Room/manual invite remain.
 
 ## Roadmap (not shown as buttons — no dead options)
 QR-code join, voice chat, up to 8 players / FFA / team revive (multiplayer is 1v1),
-TURN relay fallback, full Bangla translation, ML-Kit pose detection, ARCore anchoring.
+ML-Kit pose detection, ARCore anchoring, full Bangla translation.

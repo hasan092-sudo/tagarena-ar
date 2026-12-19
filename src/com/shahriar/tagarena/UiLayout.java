@@ -7,16 +7,17 @@ public final class UiLayout {
     Btn(String a,String l,float x,float y,float w,float h){action=a;label=l;this.x=x;this.y=y;this.w=w;this.h=h;}
     public boolean hit(float nx,float ny){return nx>=x&&nx<=x+w&&ny>=y&&ny<=y+h;}}
   public static List<Btn> menu(){return Arrays.asList(
-    new Btn("auto_public","AUTO PUBLIC — PLAY NOW",.22f,.305f,.56f,.085f),
-    new Btn("practice","PRACTICE vs BOTS",.22f,.405f,.56f,.08f),
-    new Btn("sameroom","SAME ROOM (WiFi)",.14f,.50f,.35f,.08f),
-    new Btn("online","ONLINE FAR (CODE)",.51f,.50f,.35f,.08f),
+    new Btn("auto_public","AUTO PUBLIC ONLINE — PLAY NOW",.22f,.305f,.56f,.085f),
+    new Btn("practice","PRACTICE vs BOTS — OFFLINE, no internet",.22f,.405f,.56f,.08f),
+    new Btn("sameroom","SAME ROOM (no internet needed)",.14f,.50f,.35f,.08f),
+    new Btn("online","FRIEND ONLINE FAR (CODE)",.51f,.50f,.35f,.08f),
     new Btn("loadout","WEAPONS / LOADOUT",.14f,.595f,.35f,.075f),
     new Btn("settings","SETTINGS",.51f,.595f,.35f,.075f),
     new Btn("help","HOW TO PLAY + SAFETY",.22f,.685f,.56f,.07f));}
   public static List<Btn> publicLobby(){return Arrays.asList(
     new Btn("mode_elim","TEAM ELIMINATION",.14f,.20f,.35f,.065f),
     new Btn("mode_dm","DEATHMATCH",.51f,.20f,.35f,.065f),
+    new Btn("dm_time","MATCH TIME",.38f,.272f,.24f,.05f),
     new Btn("public_refresh","SEARCH AGAIN",.14f,.80f,.22f,.075f),
     new Btn("public_host_now","HOST PUBLIC NOW",.39f,.80f,.22f,.075f),
     new Btn("cancel_net","CANCEL",.64f,.80f,.22f,.075f));}
@@ -32,11 +33,14 @@ public final class UiLayout {
   public static List<Btn> practiceSetup(){return Arrays.asList(
     new Btn("bots1","1 BOT",.14f,.36f,.22f,.08f),new Btn("bots2","2 BOTS",.39f,.36f,.22f,.08f),new Btn("bots3","3 BOTS",.64f,.36f,.22f,.08f),
     new Btn("diff_easy","EASY",.14f,.48f,.22f,.08f),new Btn("diff_normal","NORMAL",.39f,.48f,.22f,.08f),new Btn("diff_hard","HARD",.64f,.48f,.22f,.08f),
-    new Btn("mode_elim","TEAM ELIMINATION",.14f,.60f,.35f,.08f),new Btn("mode_dm","DEATHMATCH",.51f,.60f,.35f,.08f),
-    new Btn("start_practice","START MATCH",.27f,.74f,.46f,.09f),new Btn("back","BACK",.03f,.03f,.16f,.06f));}
+    new Btn("mode_elim","DUEL / ELIMINATION",.14f,.60f,.35f,.075f),new Btn("mode_dm","DEATHMATCH",.51f,.60f,.35f,.075f),
+    new Btn("dm_time","MATCH TIME",.32f,.695f,.36f,.065f),
+    new Btn("start_practice","START MATCH",.27f,.785f,.46f,.09f),new Btn("back","BACK",.03f,.03f,.16f,.06f));}
   public static List<Btn> connectSetup(){return Arrays.asList(
-    new Btn("host","HOST ROOM",.14f,.38f,.34f,.10f),new Btn("join","JOIN WITH CODE",.52f,.38f,.34f,.10f),
-    new Btn("manual","MANUAL INVITE CODE (no server at all)",.14f,.52f,.72f,.08f),
+    new Btn("mode_elim","DUEL / ELIMINATION",.14f,.365f,.35f,.065f),new Btn("mode_dm","DEATHMATCH",.51f,.365f,.35f,.065f),
+    new Btn("dm_time","MATCH TIME",.32f,.445f,.36f,.06f),
+    new Btn("host","HOST ROOM",.14f,.525f,.34f,.095f),new Btn("join","JOIN WITH CODE",.52f,.525f,.34f,.095f),
+    new Btn("manual","MANUAL INVITE CODE (no server at all)",.14f,.645f,.72f,.075f),
     new Btn("back","BACK",.03f,.03f,.16f,.06f));}
   public static List<Btn> hostWait(){return Arrays.asList(
     new Btn("share_invite","SHARE INVITE",.27f,.58f,.46f,.08f),
@@ -85,17 +89,19 @@ public final class UiLayout {
       out.add(new Btn("weapon_"+Weapons.ALL.get(i).id,Weapons.ALL.get(i).name,.04f+c*.32f,.225f+r*.108f,.29f,.095f));}
     return out;}
   public static List<Btn> pause(){return Arrays.asList(
-    new Btn("resume","RESUME",.27f,.285f,.46f,.075f),
-    new Btn("hud_editor","HUD LAYOUT EDITOR",.27f,.37f,.46f,.07f),
-    new Btn("restart","RESTART MATCH",.27f,.45f,.46f,.07f),
-    new Btn("night_toggle","NIGHT VISION",.27f,.53f,.46f,.07f),
-    new Btn("torch","TORCH / FLASHLIGHT",.27f,.61f,.46f,.07f),
-    new Btn("reconnect","RECONNECT",.27f,.69f,.46f,.065f),
+    new Btn("resume","RESUME",.27f,.255f,.46f,.07f),
+    new Btn("set_gyro","GYRO AIM",.27f,.335f,.46f,.062f),
+    new Btn("hud_editor","HUD LAYOUT EDITOR",.27f,.407f,.46f,.062f),
+    new Btn("restart","RESTART MATCH",.27f,.479f,.46f,.062f),
+    new Btn("night_toggle","NIGHT VISION",.27f,.551f,.46f,.062f),
+    new Btn("torch","TORCH / FLASHLIGHT",.27f,.623f,.46f,.062f),
+    new Btn("reconnect","RECONNECT",.27f,.695f,.46f,.06f),
     new Btn("quit_match","QUIT TO MENU",.27f,.765f,.46f,.07f));}
   public static List<Btn> result(){return Arrays.asList(
-    new Btn("rematch","REMATCH",.14f,.78f,.34f,.09f),
-    new Btn("quit_match","MAIN MENU",.52f,.78f,.34f,.09f));}
-  public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f));}
+    new Btn("rematch","REMATCH",.14f,.825f,.34f,.085f),
+    new Btn("quit_match","MAIN MENU",.52f,.825f,.34f,.085f));}
+  public static List<Btn> help(){return Arrays.asList(new Btn("back","BACK",.03f,.03f,.16f,.06f),
+    new Btn("help_page","NEXT PAGE >>",.72f,.90f,.24f,.07f));}
   public static List<List<Btn>> allScreens(){return Arrays.asList(menu(),publicLobby(),hudEditor(),practiceSetup(),connectSetup(),hostWait(),settings(),settings2(),loadoutSlots(),weaponGrid(),pause(),result(),help());}
   public static Btn hitTest(List<Btn> btns,float nx,float ny){for(Btn b:btns)if(b.hit(nx,ny))return b;return null;}
 }

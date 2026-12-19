@@ -107,3 +107,46 @@ Bugs he reported after playing:
   his phone confirms in a dark room.
 - Professional and original throughout (his order): polished original UI/art/sounds/names,
   no copied assets, no fake/demo anything; every shown feature genuinely works.
+
+## v2.0 overhaul order 2026-12-19 late night (Shahriar's v1.1 phone verdict — many problems)
+He reported, and every item must be root-cause fixed and regression-tested:
+1. Gyro OFF but aim still moves by itself. Gyro off = zero sensor aim, no drift, crosshair
+   stays exactly where the player puts it. Sensor listener must not run when off.
+2. Not a single bullet hits. Fix hit registration end-to-end: generous/correct hitboxes,
+   coordinate transforms verified at multiple aspect ratios, tracer goes to the crosshair,
+   hitmarker + damage number on every real hit, aim assist that actually helps.
+3. Online mode does not work. Make it work: direct P2P preferred, but automatic fallback
+   transport over the ephemeral MQTT relay (still no database/account, nothing stored) when
+   UDP hole-punching/NAT blocks direct connection, multiple broker fallbacks, clear status.
+   Friend mode and Auto Public are ONLINE (internet); Practice is offline. Say so in-game.
+4. Text overlaps other text; game screen is cluttered ("ghinchi"). Full professional HUD/UI
+   redesign: minimal, clean typography/spacing, no overlapping text anywhere at any aspect
+   ratio, secondary info hidden until needed, premium original look and animation — as if
+   made by a top professional game studio's best developers/designers/UI makers.
+5. Barrier/hide makes BOTH sides unable to hit each other. Shield blocks incoming fire from
+   the front only, owner can always shoot out, shield has HP and can be destroyed/flanked,
+   cover/crouch reduce damage, never full immunity, never blocks your own shots.
+6. Ammo far too little, runs out fast. Much bigger magazines/reserves across weapons.
+7. Deathmatch time limit far too short. Default long (10 min) + selectable 5/10/15/unlimited.
+   Friend/Public matches: no short time limit (duel rounds / long deathmatch, selectable).
+8. On any kill, BOTH players' ammo refills to full.
+9. Duel (1v1): the moment one player dies, BOTH players fully reset immediately
+   (health/armour/ammo/position/effects), next round starts at once.
+10. Add everything that makes it better: UI/UX, animation, effects, sound, gun/enemy visuals,
+    feedback — professional and original, nothing fake, no dead options.
+11. Skills: search installed skills first and use ALL relevant best ones; if a needed best
+    skill is missing, download it fully (GitHub or wherever), audit it (AI-Hulud rules:
+    no hooks/installers, check agent-config), then use it. Report named proof.
+- Ship v2.0.0, same signing key/package, only latest APK kept; publish to GitHub and delete
+  the v1.1.0 release after. Online end-to-end and phone feel labelled untested until his
+  phone (and a second phone for online) confirms — never claim fixed before that.
+
+- Zero-defect QA gate (his order 2026-12-19): nothing left out, no error or flaw remaining.
+  Exhaustive audit before delivery: every screen, mode, weapon, setting, button, text,
+  animation, sound, pickup, perk, killstreak, grenade, night mode, HUD editor, online flow
+  state (searching/hosting/joining/failed/reconnect), pause/resume/back/exit paths, rotation/
+  aspect ratios, low-battery/permission-denied/no-camera/no-internet edge cases, rapid tapping,
+  long sessions. Every previously reported bug gets a named regression test. A written QA
+  checklist in BUILD-REPORT.md with pass/fail per item; anything failing is fixed or removed,
+  never shipped broken or hidden. Honest limit remains: phone-only paths are only proven on
+  his phone, so report exactly those instead of claiming perfection.

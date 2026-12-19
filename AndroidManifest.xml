@@ -7,7 +7,7 @@
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
-  <application android:label="TagArena AR" android:icon="@drawable/ic_launcher"
+  <application android:label="TagArena AR" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
       android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
       android:allowBackup="true" android:supportsRtl="true">
     <activity android:name=".MainActivity" android:exported="true"

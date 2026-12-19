@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Final approved TagArena AR logo (logo-game.webp, hologram soldier locked
+     in cyan crosshair+tag, red target dot, deep navy), padded into the adaptive safe zone. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ic_launcher_foreground_img"
+    android:gravity="fill" />

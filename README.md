@@ -1,10 +1,20 @@
 # TagArena AR
 
+![TagArena AR logo](logo.png)
+
 A real-room augmented-reality tag shooter for Android, engineered by **Shahriar Hasan**.
 
 Point your phone camera at your room, aim with the crosshair, and tag your opponent —
-in the same room, or from far away online. **No account and no database:** players connect
-directly phone-to-phone with a room code or invite code, and nothing is stored on a server.
+in the same room, or from far away online. **No account and no database:** direct
+phone-to-phone first, with an automatic ephemeral relay backup when a network blocks
+direct connection. Nothing is stored on a server.
+
+**Which mode needs what:**
+- **Practice vs Bots — OFFLINE, no internet.**
+- **Same Room — no internet needed:** one phone's hotspot, the other joins that WiFi,
+  then host/join by room code on the local network (mobile data can be off).
+- **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
+  no-internet state with retry instead of hanging.
 
 ## Features
 
@@ -16,8 +26,13 @@ directly phone-to-phone with a room code or invite code, and nothing is stored o
 - **Low-life cover finder:** when health drops, arrows and distances point to the nearest
   hiding place, cover glows, medkits highlight first, and a one-tap deployable shield,
   crouch and peek help you survive.
-- **Modes:** solo Practice against 1–3 hologram bots (3 difficulties), Team Elimination
-  (best of 3), Deathmatch, scoreboard, MVP and rematch.
+- **Modes:** solo Practice against 1–3 hologram bots (3 difficulties, offline), Duel /
+  Elimination (best of 3, both players reset instantly on every tag), Deathmatch with
+  selectable 5 / 10 / 15 minute or unlimited time (default 10), scoreboard, MVP, rematch.
+  Any kill refills **both** players' ammo to full; magazines and reserves are generous.
+- **Shield & cover:** deployable shield blocks frontal fire only, has HP, can be flanked
+  or destroyed, and you always shoot out freely. Cover/crouch reduce damage, never block
+  your shots, never grant immunity.
 - **Auto Public:** one tap searches for an open public room and auto-joins it, or hosts
   publicly and auto-starts when someone joins. Public rooms are announced ephemerally
   (seconds only, then they expire) — still no account and no database. Nickname and
@@ -47,7 +62,7 @@ directly phone-to-phone with a room code or invite code, and nothing is stored o
 ## Download
 
 Get the APK from the [Releases](../../releases) page. Requires Android 8.0 or newer.
-The whole game is about 93 KB: native Android with zero external dependencies.
+The whole game is about 213 KB: native Android with zero external dependencies.
 
 ## Build
 
