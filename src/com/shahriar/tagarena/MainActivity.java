@@ -1,0 +1,1147 @@
+package com.shahriar.tagarena;
+import android.app.*;import android.content.*;import android.content.pm.PackageManager;
+import android.graphics.*;import android.hardware.*;import android.hardware.camera2.*;
+import android.media.*;import android.os.*;import android.view.*;import android.widget.*;
+import java.util.*;
+public class MainActivity extends Activity implements SensorEventListener {
+  enum Screen{MENU,PRACTICE_SETUP,CONNECT,HOST_WAIT,SETTINGS,SETTINGS2,LOADOUT,HELP,GAME,RESULT}
+  Screen screen=Screen.MENU; boolean paused=false;
+  GameView view; TextureView tex; SharedPreferences prefs;
+  // settings
+  String playerName="Shahriar"; float sensitivity=1f; boolean fireRight=true,soundOn=true,vibrateOn=true,shakeOn=true,gyroOn=false,personDetect=true;
+  int primaryIdx=3,secondaryIdx=0,loadoutSlot=0;
+  // extra options (all working)
+  boolean bangla=false,autoFire=false,fpsOn=false,colorblind=false,dmgNum=true,torchOn=false;
+  int crossStyle=0,crossColorIdx=0,hudSizeIdx=1,hudOpacityIdx=2,aimAssist=1,sfxVolIdx=2,musicVolIdx=1,vibIntIdx=1,qualityIdx=1,accentIdx=0;
+  String perk="fast_reload"; static final String[] PERKS={"fast_reload","extra_armor","silent","swift","medic"};
+  static final String[] PERK_NAMES={"Fast Reload","Extra Armour","Silent Step","Swift Dodge","Medic"};
+  static final int[] ACCENTS={0xFF00E5FF,0xFFFF5252,0xFFFFD740,0xFF69F0AE,0xFFCE93D8,0xFFFF9800};
+  int fpsCount=0,fpsShown=0;long fpsAt=0;
+  // cover / streaks / extras
+  static class Cover{float x,y,depth;String name;Cover(float x,float y,float d,String n){this.x=x;this.y=y;depth=d;name=n;}}
+  List<Cover> covers=new ArrayList<Cover>(); Cover inCover=null;
+  boolean crouch=false; long shieldUntil=0,decoyUntil=0,smokeUntil=0,uavUntil=0,heartbeatAt=0,flashScreenUntil=0;
+  int shieldsLeft=2,decoysLeft=1,streak=0,bestStreak=0; String grenadeType="frag";
+  float pingX=-1,pingY=-1;long pingMarkAt=0; int netPingMs=-1;long lastNetPing=0;
+  boolean statsSaved=false;
+  // setup choices
+  int botCount=2,difficulty=1; String matchType="elim",connectKind="lan"; boolean amHost=false;
+  // net
+  NetPeer net; String roomCode="",netStatus="",manualInvite="",manualReply=""; boolean netIsManual=false,rematchMine=false,rematchPeer=false;
+  // match state
+  boolean inMatch=false,multi=false; int round=1,winsP=0,winsO=0,tagsP=0,tagsO=0,deathsP=0;
+  float playerHp=500,playerArmor=0; int grenades=2; long matchStart=0,roundEndAt=0; String roundBanner="";
+  int curWeapon=3; int[] magAmmo=new int[Weapons.ALL.size()]; int[] reserveAmmo=new int[Weapons.ALL.size()];
+  boolean reloading=false; long reloadEnd=0; double nextShotAt=0; float spinUp=0,charge=0; boolean fireHeld=false,aimHeld=false;
+  float crossX=.5f,crossY=.46f,zoom=1f,trauma=0,lockTime=0; Target locked=null;
+  float dodgeX=0,dodgeY=0; long lastStateSend=0,lastScanAt=0,scanStart=0; GameLogic.Pickup pendingPickup=null; float pickupX=.5f,pickupY=.8f;
+  boolean wheelOpen=false,chatOpen=false; long hitmarkAt=0,damageDirAt=0; float damageDirAng=0; long slashAt=0,muzzleAt=0; float recoilKick=0;
+  List<Target> targets=new ArrayList<Target>(); List<Proj> projs=new ArrayList<Proj>();
+  List<Particle> parts=new ArrayList<Particle>(); List<FloatText> texts=new ArrayList<FloatText>();
+  List<String> feed=new ArrayList<String>(); List<Long> feedAt=new ArrayList<Long>();
+  Map<Integer,String> pointerRole=new HashMap<Integer,String>(); Map<Integer,float[]> pointerLast=new HashMap<Integer,float[]>();
+  float gyroX=0,gyroY=0; SensorManager sensors; Vibrator vib;
+  // camera
+  CameraDevice cam; CameraCaptureSession camSession; ImageReader reader; HandlerThread camThread; Handler camHandler;
+  volatile float personRatio=0,headRatio=0; boolean cameraActive=false;
+  Random rnd=new Random(); long lastFrame=0; Handler ui=new Handler(Looper.getMainLooper());
+  static class Target{float x,y,baseX,baseY,depth=14,hp=500,maxHp=500,armor=0,phase,shootT=3,telegraph=0,slowUntil=0,flash=0;String name;boolean alive=true,bot=true;int score=0;
+    Target(String n,float x,float y,float hp){name=n;this.x=x;this.y=y;baseX=x;baseY=y;this.hp=hp;maxHp=hp;phase=(float)(Math.random()*6.28);}}
+  static class Proj{float x,y,tx,ty,t=0,dur;Weapons.W w;Target tgt;boolean homing;Proj(float x,float y,float tx,float ty,float dur,Weapons.W w,Target t,boolean h){this.x=x;this.y=y;this.tx=tx;this.ty=ty;this.dur=dur;this.w=w;tgt=t;homing=h;}}
+  static class Particle{float x,y,vx,vy,life,maxLife;int color;float size;Particle(float x,float y,float vx,float vy,float l,int c,float s){this.x=x;this.y=y;this.vx=vx;this.vy=vy;life=l;maxLife=l;color=c;size=s;}}
+  static class FloatText{float x,y,life=1;String s;int color;FloatText(float x,float y,String s,int c){this.x=x;this.y=y;this.s=s;color=c;}}
+  static class BtnPx{String action,label;RectF r;int color;BtnPx(String a,String l,RectF r,int c){action=a;label=l;this.r=r;color=c;}}
+  List<BtnPx> buttons=new ArrayList<BtnPx>();
+
+  protected void onCreate(Bundle b){super.onCreate(b);
+    prefs=getSharedPreferences("tagarena",MODE_PRIVATE);
+    playerName=prefs.getString("name","Shahriar");sensitivity=prefs.getFloat("sens",1f);
+    fireRight=prefs.getBoolean("fireRight",true);soundOn=prefs.getBoolean("sound",true);
+    vibrateOn=prefs.getBoolean("vib",true);shakeOn=prefs.getBoolean("shake",true);
+    gyroOn=prefs.getBoolean("gyro",false);personDetect=prefs.getBoolean("person",true);
+    primaryIdx=prefs.getInt("primary",3);secondaryIdx=prefs.getInt("secondary",0);curWeapon=primaryIdx;
+    bangla=prefs.getBoolean("bangla",false);autoFire=prefs.getBoolean("autofire",false);
+    fpsOn=prefs.getBoolean("fps",false);colorblind=prefs.getBoolean("cb",false);dmgNum=prefs.getBoolean("dmgnum",true);
+    crossStyle=prefs.getInt("crossStyle",0);crossColorIdx=prefs.getInt("crossColor",0);
+    hudSizeIdx=prefs.getInt("hudSize",1);hudOpacityIdx=prefs.getInt("hudOp",2);aimAssist=prefs.getInt("assist",1);
+    sfxVolIdx=prefs.getInt("sfxvol",2);musicVolIdx=prefs.getInt("musicvol",1);vibIntIdx=prefs.getInt("vibint",1);
+    qualityIdx=prefs.getInt("quality",1);accentIdx=prefs.getInt("accent",0);perk=prefs.getString("perk","fast_reload");
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    FrameLayout root=new FrameLayout(this);
+    tex=new TextureView(this);root.addView(tex,new FrameLayout.LayoutParams(-1,-1));
+    view=new GameView(this);root.addView(view,new FrameLayout.LayoutParams(-1,-1));
+    setContentView(root);
+    vib=(Vibrator)getSystemService(VIBRATOR_SERVICE);
+    sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
+    tex.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
+      public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){maybeStartCamera();}
+      public void onSurfaceTextureSizeChanged(SurfaceTexture s,int w,int h){}
+      public boolean onSurfaceTextureDestroyed(SurfaceTexture s){stopCamera();return true;}
+      public void onSurfaceTextureUpdated(SurfaceTexture s){}});
+    if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)
+      requestPermissions(new String[]{android.Manifest.permission.CAMERA},7);
+    SoundFx.init();SoundFx.setVolume(sfxVolIdx/3f);MusicFx.update(musicVolIdx);
+    lastFrame=System.currentTimeMillis();
+    ui.postDelayed(new Runnable(){public void run(){frame();ui.postDelayed(this,16);}},16);
+  }
+  public void onRequestPermissionsResult(int rc,String[] p,int[] g){super.onRequestPermissionsResult(rc,p,g);
+    if(rc==7){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)maybeStartCamera();
+      else toast("Camera denied — game still works with hologram room background. Enable camera in Settings for real-room AR.");}}
+  String tr(String en){if(!bangla)return en;
+    String[][] m={{"PRACTICE vs BOTS","বটদের সাথে অনুশীলন"},{"SAME ROOM (WiFi/Hotspot)","একই ঘর (WiFi/Hotspot)"},
+    {"ONLINE FAR (Room Code)","দূর থেকে অনলাইন (রুম কোড)"},{"WEAPONS / LOADOUT","অস্ত্র / লোডআউট"},{"SETTINGS","সেটিংস"},
+    {"HOW TO PLAY + SAFETY","কীভাবে খেলবে + নিরাপত্তা"},{"START MATCH","ম্যাচ শুরু"},{"BACK","পিছনে"},{"HOST ROOM","রুম তৈরি"},
+    {"JOIN WITH CODE","কোড দিয়ে যোগ দাও"},{"FIRE","গুলি"},{"AIM","নিশানা"},{"RELOAD","রিলোড"},{"SWITCH","বদলাও"},
+    {"WEAPONS","অস্ত্র"},{"CHAT","চ্যাট"},{"SCAN FLOOR FOR PICKUPS","মেঝে স্ক্যান করো"},{"RESUME","চালিয়ে যাও"},
+    {"RESTART MATCH","আবার শুরু"},{"QUIT TO MENU","মেনুতে যাও"},{"REMATCH","আবার খেলো"},{"MAIN MENU","প্রধান মেনু"},
+    {"COVER","আড়াল"},{"CROUCH","বসো"},{"SHIELD","ঢাল"},{"DECOY","নকল"},{"PING","চিহ্ন"}};
+    for(String[] e:m)if(e[0].equals(en))return e[1];return en;}
+  void toast(final String s){ui.post(new Runnable(){public void run(){Toast.makeText(MainActivity.this,s,Toast.LENGTH_LONG).show();}});}
+  void savePrefs(){prefs.edit().putString("name",playerName).putFloat("sens",sensitivity).putBoolean("fireRight",fireRight)
+    .putBoolean("sound",soundOn).putBoolean("vib",vibrateOn).putBoolean("shake",shakeOn).putBoolean("gyro",gyroOn)
+    .putBoolean("person",personDetect).putInt("primary",primaryIdx).putInt("secondary",secondaryIdx)
+    .putBoolean("bangla",bangla).putBoolean("autofire",autoFire).putBoolean("fps",fpsOn).putBoolean("cb",colorblind)
+    .putBoolean("dmgnum",dmgNum).putInt("crossStyle",crossStyle).putInt("crossColor",crossColorIdx)
+    .putInt("hudSize",hudSizeIdx).putInt("hudOp",hudOpacityIdx).putInt("assist",aimAssist)
+    .putInt("sfxvol",sfxVolIdx).putInt("musicvol",musicVolIdx).putInt("vibint",vibIntIdx)
+    .putInt("quality",qualityIdx).putInt("accent",accentIdx).putString("perk",perk).apply();}
+  protected void onResume(){super.onResume();maybeStartCamera();
+    if(gyroOn&&sensors!=null){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);}}
+  protected void onPause(){super.onPause();stopCamera();if(sensors!=null)sensors.unregisterListener(this);
+    if(screen==Screen.GAME&&inMatch)paused=true;}
+  public void onSensorChanged(SensorEvent e){if(!gyroOn)return;
+    gyroX=GameLogic.clamp(gyroX-e.values[1]*0.004f*sensitivity,-.25f,.25f);
+    gyroY=GameLogic.clamp(gyroY-e.values[0]*0.004f*sensitivity,-.2f,.2f);}
+  public void onAccuracyChanged(Sensor s,int a){}
+  public void onBackPressed(){if(wheelOpen||chatOpen){wheelOpen=false;chatOpen=false;return;}
+    if(screen==Screen.GAME){paused=!paused;return;}
+    if(screen!=Screen.MENU){screen=Screen.MENU;return;}super.onBackPressed();}
+
+  // ---------- Camera2 preview + person-detect analysis ----------
+  void maybeStartCamera(){if(cam!=null||tex==null||!tex.isAvailable())return;
+    if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
+    try{CameraManager cm=(CameraManager)getSystemService(CAMERA_SERVICE);String id=null;
+      for(String cid:cm.getCameraIdList()){CameraCharacteristics ch=cm.getCameraCharacteristics(cid);
+        Integer f=ch.get(CameraCharacteristics.LENS_FACING);
+        if(f!=null&&f==CameraCharacteristics.LENS_FACING_BACK){id=cid;break;} if(id==null)id=cid;}
+      if(id==null)return;
+      camThread=new HandlerThread("cam");camThread.start();camHandler=new Handler(camThread.getLooper());
+      final String fid=id;
+      cm.openCamera(fid,new CameraDevice.StateCallback(){
+        public void onOpened(CameraDevice d){cam=d;startPreview();}
+        public void onDisconnected(CameraDevice d){d.close();cam=null;cameraActive=false;}
+        public void onError(CameraDevice d,int e){d.close();cam=null;cameraActive=false;}},camHandler);
+    }catch(Exception e){cameraActive=false;}}
+  void startPreview(){try{
+      SurfaceTexture st=tex.getSurfaceTexture();st.setDefaultBufferSize(1280,720);
+      Surface surf=new Surface(st);
+      reader=ImageReader.newInstance(640,480,ImageFormat.YUV_420_888,2);
+      reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener(){
+        long last=0;public void onImageAvailable(ImageReader r){Image img=null;
+          try{img=r.acquireLatestImage();if(img==null)return;
+            long now=System.currentTimeMillis();
+            if(personDetect&&screen==Screen.GAME&&now-last>220){last=now;analyzePerson(img);}
+          }catch(Exception e){}finally{if(img!=null)img.close();}}},camHandler);
+      List<Surface> outs=Arrays.asList(surf,reader.getSurface());
+      cam.createCaptureSession(outs,new CameraCaptureSession.StateCallback(){
+        public void onConfigured(CameraCaptureSession s){camSession=s;try{
+          CaptureRequest.Builder b=cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+          b.addTarget(surf);b.addTarget(reader.getSurface());
+          b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+          s.setRepeatingRequest(b.build(),null,camHandler);cameraActive=true;
+        }catch(Exception e){cameraActive=false;}}
+        public void onConfigureFailed(CameraCaptureSession s){cameraActive=false;}},camHandler);
+    }catch(Exception e){cameraActive=false;}}
+  void analyzePerson(Image img){ // skin-tone blob heuristic near crosshair (beta, phone-untested)
+    try{Image.Plane[] pl=img.getPlanes();int w=img.getWidth(),h=img.getHeight();
+      java.nio.ByteBuffer yb=pl[0].getBuffer(),ub=pl[1].getBuffer(),vb=pl[2].getBuffer();
+      int yRow=pl[0].getRowStride(),uRow=pl[1].getRowStride(),uPix=pl[1].getPixelStride();
+      float cx=crossX,cy=crossY;int skin=0,tot=0,skinH=0,totH=0;
+      for(int yy=(int)(h*(cy-.16f));yy<h*(cy+.16f);yy+=6)for(int xx=(int)(w*(cx-.12f));xx<w*(cx+.12f);xx+=6){
+        if(xx<0||yy<0||xx>=w||yy>=h)continue;
+        int Y=yb.get(yy*yRow+xx)&0xff;int ui=(yy/2)*uRow+(xx/2)*uPix;
+        if(ui>=ub.capacity()||ui>=vb.capacity())continue;
+        int U=ub.get(ui)&0xff,V=vb.get(ui)&0xff;tot++;
+        boolean skinPx=Y>70&&U>77&&U<140&&V>130&&V<180;
+        if(skinPx)skin++;
+        if(yy<h*(cy-.05f)){totH++;if(skinPx)skinH++;}}
+      personRatio=tot>0?(float)skin/tot:0;headRatio=totH>0?(float)skinH/totH:0;
+    }catch(Exception e){personRatio=0;headRatio=0;}}
+  void stopCamera(){cameraActive=false;try{if(camSession!=null)camSession.close();}catch(Exception e){}
+    try{if(cam!=null)cam.close();}catch(Exception e){}cam=null;camSession=null;
+    try{if(reader!=null)reader.close();}catch(Exception e){}reader=null;
+    if(camThread!=null){camThread.quitSafely();camThread=null;}}
+
+  // ---------- Match setup ----------
+  void resetAmmo(){for(int i=0;i<Weapons.ALL.size();i++){magAmmo[i]=Weapons.ALL.get(i).mag;reserveAmmo[i]=Weapons.ALL.get(i).reserve;}}
+  void startMatch(boolean isMulti){
+    multi=isMulti;inMatch=true;paused=false;screen=Screen.GAME;
+    winsP=0;winsO=0;tagsP=0;tagsO=0;deathsP=0;round=1;rematchMine=false;rematchPeer=false;streak=0;bestStreak=0;statsSaved=false;
+    curWeapon=primaryIdx;resetAmmo();startRound();
+    addFeed(matchType.equals("dm")?"DEATHMATCH — first to 5 tags":"TEAM ELIMINATION — best of 3 rounds");
+  }
+  void startRound(){
+    playerHp=500;playerArmor=perk.equals("extra_armor")?100:0;grenades=2;projs.clear();pendingPickup=null;scanStart=0;
+    inCover=null;crouch=false;shieldsLeft=2;decoysLeft=1;shieldUntil=0;decoyUntil=0;smokeUntil=0;
+    covers.clear();covers.add(new Cover(0.16f,0.64f,7,"Crate"));covers.add(new Cover(0.84f,0.64f,8,"Barrel"));
+    covers.add(new Cover(0.5f,0.74f,5,"Barrier"));covers.add(new Cover(0.30f,0.52f,12,"Pillar"));covers.add(new Cover(0.70f,0.52f,12,"Pillar"));
+    crossX=.5f;crossY=.46f;dodgeX=0;dodgeY=0;locked=null;lockTime=0;reloading=false;
+    targets.clear();
+    if(multi){Target t=new Target(net!=null?net.peerName:"Opponent",.5f,.46f,500);t.bot=false;t.depth=12;targets.add(t);}
+    else{String[] names={"Viper","Ghost","Raptor"};float[] xs={.32f,.68f,.5f};float[] ys={.44f,.44f,.36f};
+      for(int i=0;i<botCount;i++){Target t=new Target(names[i],xs[i],ys[i],420);t.depth=11+i*4;t.shootT=2.2f+i;targets.add(t);}}
+    roundBanner="ROUND "+round;roundEndAt=System.currentTimeMillis()+1400;matchStart=System.currentTimeMillis();
+  }
+  void addFeed(String s){feed.add(0,s);feedAt.add(0,System.currentTimeMillis());while(feed.size()>5){feed.remove(feed.size()-1);feedAt.remove(feedAt.size()-1);}}
+  void addText(float x,float y,String s,int c){if(!dmgNum&&s.startsWith("-"))return;texts.add(new FloatText(x,y,s,c));}
+  void burst(float x,float y,int color,int n,float speed){n=(int)(n*(qualityIdx==0?0.4f:qualityIdx==1?1f:1.8f));for(int i=0;i<n;i++){double a=rnd.nextDouble()*6.28;float sp=speed*(0.3f+rnd.nextFloat());
+    parts.add(new Particle(x,y,(float)Math.cos(a)*sp,(float)Math.sin(a)*sp,0.45f+rnd.nextFloat()*0.4f,color,3+rnd.nextFloat()*5));}}
+  Weapons.W weapon(){return Weapons.ALL.get(curWeapon);}
+  float aimX(){return GameLogic.clamp(crossX+gyroX,0.02f,0.98f);}
+  float aimY(){return GameLogic.clamp(crossY+gyroY,0.05f,0.95f);}
+
+  Target targetAt(float nx,float ny,boolean[] headOut){
+    Target best=null;float bestD=1e9f;
+    for(Target t:targets){if(!t.alive)continue;
+      float sc=targetScale(t);float bw=0.085f*sc,bh=0.21f*sc;
+      float hx=t.x,hy=t.y-bh*0.62f,hr=0.042f*sc;
+      boolean head=Math.hypot(nx-hx,(ny-hy)*1.6f)<hr;
+      boolean body=Math.abs(nx-t.x)<bw&&Math.abs(ny-t.y)<bh;
+      if(head||body){float d=(float)Math.hypot(nx-t.x,ny-t.y);if(d<bestD){bestD=d;best=t;if(headOut!=null)headOut[0]=head;}}}
+    return best;}
+  float targetScale(Target t){return GameLogic.clamp(16f/Math.max(4f,t.depth),0.55f,1.7f)*(aimHeld?zoom:1f)*0.9f+0.1f;}
+
+  void applyDamageToTarget(Target t,float dmg,boolean head,String wname){
+    if(t==null||!t.alive)return;
+    float[] r=GameLogic.applyArmor(dmg,t.armor);t.armor=r[1];t.hp-=r[0];t.flash=1f;
+    addText(t.x+(rnd.nextFloat()-.5f)*.06f,t.y-.16f,(head?"HEADSHOT ":"")+"-"+Math.round(r[0]),head?0xFFFF5252:0xFFFFFFFF);
+    hitmarkAt=System.currentTimeMillis();SoundFx.play(soundOn,"hit");burst(t.x,t.y,head?0xFFFF5252:0xFF80DEEA,head?14:7,0.25f);
+    if(multi&&!t.bot&&net!=null)net.send("HIT|"+r[0]+"|"+(head?1:0)+"|"+wname);
+    if(t.hp<=0){t.hp=0;t.alive=false;t.score++;tagsP++;winsCheckAfterTag(t);
+      addFeed("You tagged "+t.name+" with "+wname);SoundFx.play(soundOn,"tag");vibrate(120);
+      streak++;bestStreak=Math.max(bestStreak,streak);killstreakCheck();
+      burst(t.x,t.y,0xFFFFD740,36,0.45f);trauma=Math.min(1f,trauma+0.45f);}}
+  void killstreakCheck(){String r=GameLogic.killstreakReward(streak);if(r.equals(""))return;
+    if(r.equals("UAV")){uavUntil=System.currentTimeMillis()+25000;roundBanner="KILLSTREAK: UAV REVEAL!";addFeed("UAV: enemies revealed on radar + aim assist up (25s)");}
+    else if(r.equals("SHIELD")){playerArmor=Math.min(200,playerArmor+150);shieldsLeft++;roundBanner="KILLSTREAK: EXTRA SHIELD!";addFeed("+150 armour, +1 deployable shield");}
+    else if(r.equals("MISSILE_RAIN")){roundBanner="KILLSTREAK: MISSILE RAIN!";addFeed("Missiles raining on enemies!");
+      for(Target t:new ArrayList<Target>(targets))if(t.alive)applyDamageToTarget(t,90,false,"Missile Rain");}
+    roundEndAt=Math.max(roundEndAt,System.currentTimeMillis()+1500);SoundFx.play(soundOn,"win");}
+  void damagePlayer(float dmg,String from){
+    if(playerHp<=0||paused)return;
+    long nowMs=System.currentTimeMillis();
+    float red=GameLogic.coverReduction(inCover!=null,aimHeld,crouch,nowMs<shieldUntil);
+    if(red>0){dmg*= (1f-red);addText(.5f,.58f,"COVER -"+Math.round(red*100)+"%",0xFF69F0AE);}
+    float[] r=GameLogic.applyArmor(dmg,playerArmor);playerArmor=r[1];playerHp-=r[0];
+    damageDirAt=System.currentTimeMillis();damageDirAng=(float)(rnd.nextDouble()*6.28);
+    addText(.5f,.62f,"-"+Math.round(r[0]),0xFFFF8A65);trauma=Math.min(1f,trauma+0.35f);vibrate(70);
+    SoundFx.play(soundOn,"hurt");
+    if(playerHp<=0){playerHp=0;deathsP++;tagsO++;streak=0;addFeed(from+" tagged YOU");
+      if(multi&&net!=null)net.send("DEAD|"+from);
+      winsCheckAfterTag(null);}}
+  void winsCheckAfterTag(Target tagged){
+    if(matchType.equals("dm")){
+      if(tagsP>=5||tagsO>=5){endMatch(tagsP>=5);return;}
+      // respawn after short delay via round banner timer
+      roundBanner="TAGGED! Respawning...";roundEndAt=System.currentTimeMillis()+1600;
+      ui.postDelayed(new Runnable(){public void run(){if(!inMatch||screen!=Screen.GAME)return;
+        if(playerHp<=0){playerHp=500;playerArmor=0;}
+        for(Target t:targets)if(!t.alive){t.alive=true;t.hp=t.maxHp;t.x=t.baseX;t.y=t.baseY;}}},1600);
+      return;}
+    boolean allBotsDown=true;for(Target t:targets)if(t.alive)allBotsDown=false;
+    if(playerHp<=0){winsO++;roundBanner="TAGGED OUT!";}
+    else if(allBotsDown){winsP++;roundBanner="ROUND WON!";}
+    else return;
+    int w=GameLogic.matchWinner(winsP,winsO,2);
+    if(w>=0){ui.postDelayed(new Runnable(){public void run(){endMatch(winsP>=2);}},1800);roundEndAt=System.currentTimeMillis()+1800;}
+    else{round++;roundEndAt=System.currentTimeMillis()+2200;
+      ui.postDelayed(new Runnable(){public void run(){if(inMatch&&screen==Screen.GAME)startRound();}},2200);}}
+  void endMatch(boolean won){inMatch=false;screen=Screen.RESULT;fireHeld=false;
+    if(!statsSaved){statsSaved=true;SharedPreferences.Editor e=prefs.edit();
+      e.putInt("stat_matches",prefs.getInt("stat_matches",0)+1);
+      e.putInt("stat_wins",prefs.getInt("stat_wins",0)+(won?1:0));
+      e.putInt("stat_tags",prefs.getInt("stat_tags",0)+tagsP);
+      e.putInt("stat_deaths",prefs.getInt("stat_deaths",0)+deathsP);
+      e.putInt("stat_best_streak",Math.max(prefs.getInt("stat_best_streak",0),bestStreak));e.apply();}
+    SoundFx.play(soundOn,won?"win":"lose");vibrate(won?250:150);}
+  void vibrate(long ms){if(vibrateOn&&vib!=null){try{long d=ms*(vibIntIdx==0?1:vibIntIdx==1?2:3)/2;
+    int amp=vibIntIdx==0?90:vibIntIdx==1?180:255;
+    vib.vibrate(VibrationEffect.createOneShot(Math.max(10,d),amp));}catch(Exception e){}}}
+
+  // ---------- Firing ----------
+  void tryFire(){
+    Weapons.W w=weapon();long now=System.currentTimeMillis();
+    if(reloading||playerHp<=0||paused||wheelOpen||chatOpen)return;
+    if(inCover!=null&&!aimHeld&&weapon().kind!=Weapons.Kind.MELEE){addText(.5f,.66f,"Behind cover — hold AIM to peek & fire",0xFFFFCC80);return;}
+    if(now<roundEndAt&&roundBanner.startsWith("ROUND"))return;
+    if(w.kind==Weapons.Kind.MELEE){if(now<nextShotAt)return;slashAt=now;SoundFx.play(soundOn,"slash");nextShotAt=now+60000.0/w.rpm;
+      boolean[] head={false};Target t=targetAt(aimX(),aimY(),head);
+      if(t!=null&&t.depth<=6.5f)applyDamageToTarget(t,w.dmg,false,w.name);
+      else if(multi&&personDetect&&connectKind.equals("lan")&&personRatio>0.30f)applyDamageToTarget(targets.isEmpty()?null:targets.get(0),w.dmg,false,w.name);
+      else addText(aimX(),aimY()-.08f,"Too far — get closer!",0xFFFFCC80);
+      return;}
+    if(magAmmo[curWeapon]<=0){SoundFx.play(soundOn,"empty");addText(.5f,.7f,"NO AMMO — RELOAD / SCAN FLOOR",0xFFFF5252);startReload();return;}
+    if(w.kind==Weapons.Kind.CHARGE)return; // fires on release
+    if(w.id.equals("minigun")&&spinUp<0.6f)return;
+    double interval=60000.0/w.rpm;if(w.id.equals("minigun"))interval=60000.0/(w.rpm*Math.min(1f,spinUp/1.2f+0.25f));
+    if(now<nextShotAt)return;
+    nextShotAt=Math.max(now,nextShotAt)+interval;if(nextShotAt<now)nextShotAt=now+interval;
+    magAmmo[curWeapon]--;muzzleAt=now;recoilKick=Math.min(1f,recoilKick+w.recoil/16f);
+    trauma=Math.min(1f,trauma+(shakeOn?w.recoil/220f:0));vibrate(w.recoil>10?45:18);
+    SoundFx.play(soundOn,w.kind==Weapons.Kind.HOMING||w.kind==Weapons.Kind.SPLASH_ARC?"launch":
+      w.kind==Weapons.Kind.BEAM?(w.id.equals("freeze")?"freeze":"laser"):
+      w.kind==Weapons.Kind.CONE?"flame":w.kind==Weapons.Kind.PROJECTILE?"bow":"shot");
+    float ax=aimX(),ay=aimY();
+    switch(w.kind){
+      case HITSCAN: case PELLET: {
+        int pellets=(int)w.pellets;
+        for(int i=0;i<pellets;i++){
+          float sx=ax+(rnd.nextFloat()-.5f)*2*w.spread/900f,sy=ay+(rnd.nextFloat()-.5f)*2*w.spread/900f;
+          boolean[] head={false};Target t=targetAt(sx,sy,head);
+          if(t!=null)applyDamageToTarget(t,GameLogic.damage(w,t.depth,head[0]),head[0],w.name);
+          else if(multi&&personDetect&&connectKind.equals("lan")&&personRatio>0.18f&&!targets.isEmpty())
+            applyDamageToTarget(targets.get(0),GameLogic.damage(w,8,headRatio>0.18f),headRatio>0.18f,w.name);
+          burst(sx,sy,0xFFFFF59D,2,0.08f);}
+        break;}
+      case BEAM: case CONE: {
+        boolean[] head={false};Target t=targetAt(ax,ay,head);
+        if(t==null&&w.kind==Weapons.Kind.CONE){ // cone: nearest target near crosshair
+          float bd=0.16f;for(Target c:targets)if(c.alive){float d=(float)Math.hypot(c.x-ax,c.y-ay);if(d<bd){bd=d;t=c;}}}
+        if(t!=null&&(w.kind==Weapons.Kind.BEAM||t.depth<=16f)){
+          applyDamageToTarget(t,GameLogic.damage(w,t.depth,head[0]),head[0],w.name);
+          if(w.id.equals("freeze"))t.slowUntil=now+3000;}
+        break;}
+      case PROJECTILE: case SPLASH_ARC: case HOMING: {
+        boolean[] head={false};Target t=(w.kind==Weapons.Kind.HOMING&&locked!=null)?locked:targetAt(ax,ay,head);
+        float tx=t!=null?t.x:ax,ty=t!=null?t.y:ay;
+        float dur=GameLogic.clamp((t!=null?t.depth:16)*55f/w.projSpeed,0.35f,2.2f);
+        projs.add(new Proj(.72f,.86f,tx,ty,dur,w,t,w.kind==Weapons.Kind.HOMING));
+        if(w.kind==Weapons.Kind.HOMING){addFeed("Missile away!");locked=null;lockTime=0;}
+        break;}
+      default:break;}
+    if(magAmmo[curWeapon]==0)startReload();
+  }
+  void releaseCharge(){
+    Weapons.W w=weapon();if(w.kind!=Weapons.Kind.CHARGE||charge<0.25f){charge=0;return;}
+    if(magAmmo[curWeapon]<=0){charge=0;startReload();return;}
+    magAmmo[curWeapon]--;float power=0.4f+0.6f*Math.min(1f,charge);charge=0;
+    muzzleAt=System.currentTimeMillis();trauma=Math.min(1f,trauma+0.5f);vibrate(90);SoundFx.play(soundOn,"rail");
+    boolean any=false;
+    for(Target t:new ArrayList<Target>(targets)){if(!t.alive)continue;
+      boolean[] head={false};Target at=targetAt(aimX(),aimY(),head);
+      float d=(float)Math.hypot(t.x-aimX(),(t.y-aimY())*1.4f);
+      if(d<0.10f*targetScale(t)){applyDamageToTarget(t,GameLogic.damage(w,t.depth,head[0]&&at==t)*power,head[0]&&at==t,w.name);any=true;}} // piercing: all in line
+    if(!any)burst(aimX(),aimY(),0xFF80CBC4,10,0.2f);
+    if(magAmmo[curWeapon]==0)startReload();}
+  void throwGrenade(){
+    if(grenadeType.equals("smoke")){if(grenades<=0){addText(.5f,.7f,"No grenades — scan floor",0xFFFFCC80);return;}
+      grenades--;smokeUntil=System.currentTimeMillis()+7000;addFeed("Smoke! Bots/enemy accuracy down 7s");
+      SoundFx.play(soundOn,"scan");burst(aimX(),aimY(),0xFFB0BEC5,40,0.35f);
+      if(multi&&net!=null)net.send("SMOKE");return;}
+    if(grenadeType.equals("flash")){if(grenades<=0){addText(.5f,.7f,"No grenades — scan floor",0xFFFFCC80);return;}
+      grenades--;SoundFx.play(soundOn,"lock");burst(aimX(),aimY(),0xFFFFFFFF,30,0.4f);
+      for(Target t:targets)if(t.bot){t.shootT+=2.5f;t.slowUntil=System.currentTimeMillis()+2500;}
+      addFeed("Flash! Bots stunned 2.5s");if(multi&&net!=null)net.send("FLASH");return;}
+    if(grenades<=0){addText(.5f,.7f,"No grenades — scan floor for pickups",0xFFFFCC80);SoundFx.play(soundOn,"empty");return;}
+    grenades--;SoundFx.play(soundOn,"launch");vibrate(40);
+    boolean[] head={false};Target t=targetAt(aimX(),aimY(),head);
+    Weapons.W gw=new Weapons.W("throw","Grenade",Weapons.Kind.SPLASH_ARC,130,1,60,1,0,0,0,1,600,170,40,30,1,0,false,0xFFFFF176,"");
+    projs.add(new Proj(.3f,.88f,t!=null?t.x:aimX(),t!=null?t.y:aimY(),0.85f,gw,t,false));
+    addFeed("Grenade thrown! ("+grenades+" left)");}
+  void startReload(){Weapons.W w=weapon();if(reloading||w.kind==Weapons.Kind.MELEE)return;
+    if(magAmmo[curWeapon]>=w.mag)return;
+    if(reserveAmmo[curWeapon]<=0){addText(.5f,.7f,"No reserve ammo — SCAN FLOOR",0xFFFF5252);return;}
+    reloading=true;reloadEnd=System.currentTimeMillis()+(long)(w.reloadSec*1000*GameLogic.perkReloadFactor(perk));SoundFx.play(soundOn,"reload");}
+  void finishReload(){int[] r=GameLogic.reload(magAmmo[curWeapon],reserveAmmo[curWeapon],weapon().mag);
+    magAmmo[curWeapon]=r[0];reserveAmmo[curWeapon]=r[1];reloading=false;addText(.5f,.72f,"Reloaded",0xFFA5D6A7);}
+  void scanFloor(){long now=System.currentTimeMillis();
+    if(scanStart>0||pendingPickup!=null)return;
+    if(now-lastScanAt<6000){addText(.5f,.74f,"Scanner recharging...",0xFFFFCC80);return;}
+    scanStart=now;SoundFx.play(soundOn,"scan");addFeed("Scanning floor for pickups...");}
+  void collectPickup(){if(pendingPickup==null)return;
+    switch(pendingPickup){
+      case AMMO:{int add=weapon().mag;reserveAmmo[curWeapon]+=add;addText(pickupX,pickupY-.1f,"+"+add+" "+weapon().name+" ammo",0xFFA5D6A7);break;}
+      case MISSILE:{int mi=Weapons.indexOf("missile");reserveAmmo[mi]+=2;addText(pickupX,pickupY-.1f,"+2 Missiles",0xFFFF8A65);break;}
+      case MEDKIT:{int heal=perk.equals("medic")?280:180;playerHp=Math.min(500,playerHp+heal);addText(pickupX,pickupY-.1f,"+"+heal+" HP",0xFF69F0AE);break;}
+      case ARMOR:{playerArmor=Math.min(200,playerArmor+120);addText(pickupX,pickupY-.1f,"+120 Armor",0xFF80DEEA);break;}
+      case GRENADE:{grenades+=2;addText(pickupX,pickupY-.1f,"+2 Grenades",0xFFFFF176);break;}}
+    SoundFx.play(soundOn,"pickup");vibrate(60);burst(pickupX,pickupY,0xFFFFD740,18,0.3f);pendingPickup=null;}
+
+  // ---------- Frame update ----------
+  void frame(){long now=System.currentTimeMillis();float dt=Math.min(0.05f,(now-lastFrame)/1000f);lastFrame=now;
+    fpsCount++;if(now-fpsAt>=1000){fpsShown=fpsCount;fpsCount=0;fpsAt=now;}
+    if(screen==Screen.GAME&&inMatch&&!paused)updateGame(dt,now);
+    view.invalidate();}
+  void updateGame(float dt,long now){
+    Weapons.W w=weapon();
+    zoom+= ((aimHeld?w.zoom:1f)-zoom)*Math.min(1f,dt*10);
+    recoilKick=Math.max(0,recoilKick-dt*6);trauma=Math.max(0,trauma-dt*1.6f);
+    if(fireHeld){spinUp+=dt;if(w.kind==Weapons.Kind.CHARGE)charge=Math.min(1.2f,charge+dt);
+      else if(w.auto||autoFire||w.kind==Weapons.Kind.BEAM||w.kind==Weapons.Kind.CONE)tryFire();}
+    else{spinUp=Math.max(0,spinUp-dt*2);}
+    if(reloading&&now>=reloadEnd)finishReload();
+    // lock-on
+    if(w.kind==Weapons.Kind.HOMING){boolean[] h={false};Target t=targetAt(aimX(),aimY(),h);
+      if(t!=null&&t.alive){lockTime+=dt;if(lockTime>0.8f&&locked!=t){locked=t;SoundFx.play(soundOn,"lock");addText(t.x,t.y-.24f,"LOCKED",0xFFFF5252);}}
+      else{lockTime=0;if(locked!=null&&!locked.alive)locked=null;}}
+    // scan floor
+    if(scanStart>0&&now-scanStart>1300){scanStart=0;lastScanAt=now;
+      pendingPickup=playerHp<170?GameLogic.Pickup.MEDKIT:
+      GameLogic.pickupFor(rnd,playerHp/500f,magAmmo[curWeapon]+reserveAmmo[curWeapon]<weapon().mag);
+      pickupX=0.3f+rnd.nextFloat()*0.4f;pickupY=0.78f+rnd.nextFloat()*0.1f;
+      addFeed("Pickup found: "+pendingPickup.name()+" — tap it!");SoundFx.play(soundOn,"pickup");}
+    // targets move / bots shoot
+    for(Target t:targets){if(!t.alive)continue;t.flash=Math.max(0,t.flash-dt*5);
+      boolean slowed=now<t.slowUntil;float sp=(slowed?0.35f:1f)*(0.55f+difficulty*0.3f);
+      if(t.bot){t.phase+=dt*sp;
+        t.x=GameLogic.clamp(t.baseX+(float)Math.sin(t.phase*1.3f)*0.16f,0.08f,0.92f);
+        t.y=GameLogic.clamp(t.baseY+(float)Math.sin(t.phase*2.1f)*0.05f,0.18f,0.72f);
+        t.depth=GameLogic.clamp(13f+(float)Math.sin(t.phase*0.7f)*5f,6f,22f);
+        if(now>roundEndAt&&playerHp>0){t.shootT-=dt*(slowed?0.4f:1f);
+          if(t.shootT<0.55f&&t.shootT>0)t.telegraph=1f;else t.telegraph=0;
+          if(t.shootT<=0){t.shootT=(2.6f-difficulty*0.55f)+rnd.nextFloat()*1.4f;t.telegraph=0;
+            float dodgeFactor=1f-Math.min(0.75f,(float)Math.hypot(dodgeX,dodgeY)*(perk.equals("swift")?1.1f:0.8f));
+            if(inCover!=null)dodgeFactor*=0.35f; if(crouch)dodgeFactor*=0.7f;
+            if(now<decoyUntil)dodgeFactor*=0.25f; if(now<smokeUntil)dodgeFactor*=0.4f;
+            if(perk.equals("silent"))dodgeFactor*=0.8f;
+            float hitChance=(0.30f+difficulty*0.16f)*dodgeFactor;
+            SoundFx.play(soundOn,"shot");
+            if(rnd.nextFloat()<hitChance)damagePlayer(16+rnd.nextFloat()*22,t.name);
+            else addText(.5f+(rnd.nextFloat()-.5f)*.3f,.55f,"Missed you!",0xFFB0BEC5);}}}
+      else{ // remote opponent avatar follows their dodge position
+        t.x=GameLogic.clamp(0.5f+remoteDodgeX*0.34f,0.08f,0.92f);
+        t.y=GameLogic.clamp(0.46f+remoteDodgeY*0.16f,0.18f,0.72f);}}
+    // projectiles
+    for(Proj p:new ArrayList<Proj>(projs)){p.t+=dt;
+      if(p.homing&&p.tgt!=null&&p.tgt.alive){p.tx=p.tgt.x;p.ty=p.tgt.y;}
+      float k=Math.min(1f,p.t/p.dur);
+      p.x+=(p.tx-p.x)*Math.min(1f,dt*(p.homing?3.2f:6f));p.y+=(p.ty-p.y)*Math.min(1f,dt*(p.homing?3.2f:6f));
+      if(rnd.nextFloat()<0.7f)parts.add(new Particle(p.x,p.y,(rnd.nextFloat()-.5f)*.05f,0.05f,0.35f,p.w.color,4));
+      if(k>=1f||(p.tgt!=null&&Math.hypot(p.x-p.tx,p.y-p.ty)<0.02f&&p.t>0.25f)){
+        projs.remove(p);explode(p);}}
+    for(Particle p:new ArrayList<Particle>(parts)){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=0.12f*dt;if(p.life<=0)parts.remove(p);}
+    for(FloatText t:new ArrayList<FloatText>(texts)){t.life-=dt*0.9f;t.y-=dt*0.07f;if(t.life<=0)texts.remove(t);}
+    // aim assist magnetism
+    int assist=aimAssist+(now<uavUntil?1:0);
+    if(assist>0&&!targets.isEmpty()){Target near=null;float bd=0.14f;
+      for(Target t:targets)if(t.alive){float d=(float)Math.hypot(t.x-aimX(),t.y-aimY());if(d<bd){bd=d;near=t;}}
+      if(near!=null){float pull=dt*(assist==1?0.9f:1.8f);
+        crossX+=(near.x-crossX)*Math.min(1f,pull);crossY+=(near.y-crossY)*Math.min(1f,pull);}}
+    // low-HP heartbeat
+    if(playerHp>0&&playerHp<170&&now-heartbeatAt>950){heartbeatAt=now;vibrate(55);SoundFx.play(soundOn,"hurt");}
+    // net ping measure
+    if(multi&&net!=null&&net.isConnected()&&now-lastNetPing>2000){lastNetPing=now;net.send("NETPING|"+now);}
+    // send state
+    if(multi&&net!=null&&net.isConnected()&&now-lastStateSend>110){lastStateSend=now;
+      net.send("STATE|"+dodgeX+"|"+dodgeY+"|"+playerHp+"|"+playerArmor);}
+  }
+  float remoteDodgeX=0,remoteDodgeY=0;
+  void explode(Proj p){
+    burst(p.tx,p.ty,p.w.color,p.w.splash>0?34:12,0.4f);SoundFx.play(soundOn,p.w.splash>0?"boom":"hit");
+    if(p.w.splash>0){trauma=Math.min(1f,trauma+0.4f);vibrate(80);}
+    for(Target t:targets){if(!t.alive)continue;
+      float px=(float)Math.hypot((t.x-p.tx)*900f,(t.y-p.ty)*900f);
+      if(p.w.splash>0){float d=GameLogic.splashDamage(p.w,px);
+        if(d>0)applyDamageToTarget(t,d,false,p.w.name);}
+      else if(t==p.tgt||px<70f){boolean[] h={false};targetAt(p.tx,p.ty,h);
+        applyDamageToTarget(t,GameLogic.damage(p.w,t.depth,h[0]),h[0],p.w.name);}}}
+
+  void applyTorch(){ // camera torch if session live; overlay brightening fallback in draw
+    try{if(cam!=null&&camSession!=null&&tex.isAvailable()){
+      SurfaceTexture st=tex.getSurfaceTexture();Surface surf=new Surface(st);
+      CaptureRequest.Builder b=cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+      b.addTarget(surf);if(reader!=null)b.addTarget(reader.getSurface());
+      b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+      b.set(CaptureRequest.FLASH_MODE,torchOn?CaptureRequest.FLASH_MODE_TORCH:CaptureRequest.FLASH_MODE_OFF);
+      camSession.setRepeatingRequest(b.build(),null,camHandler);}}catch(Exception e){}}
+  String statsLine(){return "Matches "+prefs.getInt("stat_matches",0)+" • Wins "+prefs.getInt("stat_wins",0)+
+    " • Tags "+prefs.getInt("stat_tags",0)+" • Best streak "+prefs.getInt("stat_best_streak",0);}
+  // ---------- Networking actions ----------
+  NetPeer.Listener netListener=new NetPeer.Listener(){
+    public void onMessage(final String m){ui.post(new Runnable(){public void run(){handleNet(m);}});}
+    public void onStatus(final String s){ui.post(new Runnable(){public void run(){netStatus=s;}});}
+    public void onConnected(final String name){ui.post(new Runnable(){public void run(){
+      netStatus="Connected to "+name+"! Starting match...";addFeed(name+" joined");
+      if(amHost&&net!=null)net.send("START|"+matchType);
+      ui.postDelayed(new Runnable(){public void run(){startMatch(true);}},700);}});}
+    public void onError(final String s){ui.post(new Runnable(){public void run(){netStatus=s;toast(s);}});}};
+  void handleNet(String m){String[] p=m.split("\\|");
+    try{
+    if(p[0].equals("START")){matchType=p.length>1?p[1]:"elim";}
+    else if(p[0].equals("STATE")&&p.length>=5){remoteDodgeX=Float.parseFloat(p[1]);remoteDodgeY=Float.parseFloat(p[2]);
+      if(!targets.isEmpty()&&!targets.get(0).bot){targets.get(0).hp=Float.parseFloat(p[3]);targets.get(0).armor=Float.parseFloat(p[4]);
+        if(targets.get(0).hp>0)targets.get(0).alive=true;}}
+    else if(p[0].equals("HIT")&&p.length>=4){damagePlayer(Float.parseFloat(p[1]),net!=null?net.peerName:"Opponent");
+      addFeed((net!=null?net.peerName:"Opponent")+" hit you with "+p[3]+(p[2].equals("1")?" (headshot)":""));}
+    else if(p[0].equals("DEAD")){/* victim confirmed; wins handled by HIT path / state */}
+    else if(p[0].equals("CHAT")&&p.length>=2)addFeed((net!=null?net.peerName:"Opponent")+": "+p[1]);
+    else if(p[0].equals("NETPING")&&net!=null)net.send("NETPONG|"+(p.length>1?p[1]:"0"));
+    else if(p[0].equals("NETPONG")&&p.length>1)netPingMs=(int)(System.currentTimeMillis()-Long.parseLong(p[1]));
+    else if(p[0].equals("FLASH")){flashScreenUntil=System.currentTimeMillis()+1600;addFeed("Flashed by opponent!");}
+    else if(p[0].equals("SMOKE")){smokeUntil=System.currentTimeMillis()+7000;addFeed("Opponent used smoke");}
+    else if(p[0].equals("MARK")&&p.length>=3){pingX=Float.parseFloat(p[1]);pingY=Float.parseFloat(p[2]);pingMarkAt=System.currentTimeMillis();addFeed("Opponent pinged a spot");}
+    else if(p[0].equals("REMATCH")){rematchPeer=true;addFeed("Opponent wants rematch");
+      if(rematchMine)startMatch(true);}
+    }catch(Exception e){}}
+  void ensureNet(){if(net==null)net=new NetPeer(netListener);net.myName=playerName;}
+  void hostRoom(){
+    ensureNet();amHost=true;roomCode=GameLogic.roomCode(rnd);net.roomCode=roomCode;netIsManual=connectKind.equals("manual");
+    screen=Screen.HOST_WAIT;netStatus="Opening room...";manualInvite="";manualReply="";
+    new Thread(new Runnable(){public void run(){try{net.open();
+      if(connectKind.equals("lan")){net.lanHost();}
+      else{ // online or manual: learn public address first
+        ui.post(new Runnable(){public void run(){netStatus="Finding your public address (STUN)...";}});
+        String[] pub=net.discoverPublic();
+        String ip=pub!=null?pub[0]:net.localIp();int port=pub!=null?Integer.parseInt(pub[1]):net.localPort();
+        manualInvite=GameLogic.inviteEncode(roomCode,ip,port,playerName);
+        if(connectKind.equals("manual")){
+          ui.post(new Runnable(){public void run(){netStatus="Share your invite code with your friend (any app). Then paste their reply code here.";}});}
+        else{String base="tagarena/"+roomCode;
+          net.mqttSignal(base+"/host",base+"/guest",manualInvite,new NetPeer.SignalCb(){
+            public void onSignal(String payload){String[] inv=GameLogic.inviteDecode(payload);
+              if(inv!=null){net.peerName=inv.length>4?inv[4]:"Opponent";net.setPeer(inv[2],Integer.parseInt(inv[3]));}}});}
+      }}catch(Exception e){ui.post(new Runnable(){public void run(){netStatus="Failed: "+e.getMessage()+" — retry or use manual invite.";}});}}}).start();}
+  void joinRoom(final String code){
+    ensureNet();amHost=false;roomCode=code.trim().toUpperCase(Locale.US);net.roomCode=roomCode;netIsManual=false;
+    screen=Screen.HOST_WAIT;netStatus="Joining room "+roomCode+"...";
+    new Thread(new Runnable(){public void run(){try{net.open();
+      if(connectKind.equals("lan"))net.lanJoin();
+      else{String[] pub=net.discoverPublic();
+        String ip=pub!=null?pub[0]:net.localIp();int port=pub!=null?Integer.parseInt(pub[1]):net.localPort();
+        manualInvite=GameLogic.inviteEncode(roomCode,ip,port,playerName);
+        String base="tagarena/"+roomCode;
+        net.mqttSignal(base+"/guest",base+"/host",manualInvite,new NetPeer.SignalCb(){
+          public void onSignal(String payload){String[] inv=GameLogic.inviteDecode(payload);
+            if(inv!=null){net.peerName=inv.length>4?inv[4]:"Opponent";net.setPeer(inv[2],Integer.parseInt(inv[3]));}}});}
+    }catch(Exception e){ui.post(new Runnable(){public void run(){netStatus="Join failed: "+e.getMessage();}});}}}).start();}
+  void manualJoin(final String invite){
+    String[] inv=GameLogic.inviteDecode(invite);
+    if(inv==null){toast("That invite code is not valid. Copy the full TAGARENA-... code.");return;}
+    ensureNet();amHost=false;roomCode=inv[1];net.roomCode=roomCode;netIsManual=true;connectKind="manual";
+    screen=Screen.HOST_WAIT;netStatus="Creating your reply code...";
+    new Thread(new Runnable(){public void run(){try{net.open();net.peerName=inv.length>4?inv[4]:"Opponent";
+      String[] pub=net.discoverPublic();
+      String ip=pub!=null?pub[0]:net.localIp();int port=pub!=null?Integer.parseInt(pub[1]):net.localPort();
+      manualReply=GameLogic.inviteEncode(roomCode,ip,port,playerName);
+      ui.post(new Runnable(){public void run(){netStatus="Send this reply code back to your friend. Waiting for direct connection...";}});
+      net.setPeer(inv[2],Integer.parseInt(inv[3]));
+    }catch(Exception e){ui.post(new Runnable(){public void run(){netStatus="Failed: "+e.getMessage();}});}}}).start();}
+  void shareText(String s){Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");
+    i.putExtra(Intent.EXTRA_TEXT,s);startActivity(Intent.createChooser(i,"Share invite"));}
+  void inputDialog(String title,String hint,String initial,final java.util.function.Consumer<String> ok){
+    final EditText et=new EditText(this);et.setHint(hint);if(initial!=null)et.setText(initial);
+    new AlertDialog.Builder(this).setTitle(title).setView(et)
+      .setPositiveButton("OK",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){ok.accept(et.getText().toString());}})
+      .setNegativeButton("Cancel",null).show();}
+
+  // ---------- Button actions (every UiLayout action handled here) ----------
+  void onAction(String a){
+    SoundFx.play(soundOn,"click");
+    if(a.equals("back")){screen=Screen.MENU;}
+    else if(a.equals("practice"))screen=Screen.PRACTICE_SETUP;
+    else if(a.equals("sameroom")){connectKind="lan";screen=Screen.CONNECT;}
+    else if(a.equals("online")){connectKind="online";screen=Screen.CONNECT;}
+    else if(a.equals("loadout"))screen=Screen.LOADOUT;
+    else if(a.equals("settings"))screen=Screen.SETTINGS;
+    else if(a.equals("help"))screen=Screen.HELP;
+    else if(a.equals("bots1"))botCount=1;else if(a.equals("bots2"))botCount=2;else if(a.equals("bots3"))botCount=3;
+    else if(a.equals("diff_easy"))difficulty=0;else if(a.equals("diff_normal"))difficulty=1;else if(a.equals("diff_hard"))difficulty=2;
+    else if(a.equals("mode_elim"))matchType="elim";else if(a.equals("mode_dm"))matchType="dm";
+    else if(a.equals("start_practice"))startMatch(false);
+    else if(a.equals("host"))hostRoom();
+    else if(a.equals("join")){if(connectKind.equals("manual"))inputDialog("Paste host invite code","TAGARENA-...",null,new java.util.function.Consumer<String>(){public void accept(String s){manualJoin(s);}});
+      else inputDialog("Enter room code","6-letter code from host",null,new java.util.function.Consumer<String>(){public void accept(String s){
+        if(GameLogic.validRoomCode(s))joinRoom(s);else toast("Room code must be 6 characters (letters/numbers, no O/0/I/1).");}});}
+    else if(a.equals("manual")){connectKind="manual";screen=Screen.CONNECT;
+      toast("Manual mode: host shares invite code, friend pastes it and sends reply code back. No server at all.");}
+    else if(a.equals("share_invite")){
+      if(netIsManual&&!amHost&&manualReply.length()>0)shareText("TagArena AR reply code:\n"+manualReply);
+      else if(netIsManual||connectKind.equals("online"))shareText("Play TagArena AR with me! Room code: "+roomCode+(manualInvite.length()>0?"\nInvite: "+manualInvite:""));
+      else shareText("Play TagArena AR with me! Same WiFi/hotspot, JOIN with room code: "+roomCode);}
+    else if(a.equals("paste_reply"))inputDialog("Paste friend reply code","TAGARENA-...",null,new java.util.function.Consumer<String>(){public void accept(String s){
+      String[] inv=GameLogic.inviteDecode(s);
+      if(inv==null){toast("Invalid reply code.");return;}
+      ensureNet();net.peerName=inv.length>4?inv[4]:"Opponent";net.setPeer(inv[2],Integer.parseInt(inv[3]));netStatus="Connecting directly to friend...";}});
+    else if(a.equals("cancel_net")){if(net!=null)net.close();net=null;screen=Screen.MENU;}
+    else if(a.equals("set_name"))inputDialog("Player name","Your name",playerName,new java.util.function.Consumer<String>(){public void accept(String s){if(s.trim().length()>0){playerName=s.trim();savePrefs();}}});
+    else if(a.equals("set_fireside")){fireRight=!fireRight;savePrefs();}
+    else if(a.equals("set_sound")){soundOn=!soundOn;savePrefs();}
+    else if(a.equals("set_vibrate")){vibrateOn=!vibrateOn;savePrefs();vibrate(60);}
+    else if(a.equals("set_shake")){shakeOn=!shakeOn;savePrefs();}
+    else if(a.equals("set_gyro")){gyroOn=!gyroOn;savePrefs();
+      if(gyroOn&&sensors!=null){Sensor s=sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        if(s!=null)sensors.registerListener(this,s,SensorManager.SENSOR_DELAY_GAME);else toast("No gyroscope on this phone.");}
+      else if(sensors!=null)sensors.unregisterListener(this);}
+    else if(a.equals("set_person")){personDetect=!personDetect;savePrefs();
+      toast(personDetect?"Person detect ON (beta): same-room hits use camera skin-tone detection. Untested until you confirm.":"Person detect OFF: same-room uses hologram avatar.");}
+    else if(a.equals("slot_primary"))loadoutSlot=0;
+    else if(a.equals("slot_secondary"))loadoutSlot=1;
+    else if(a.startsWith("weapon_")){int idx=Weapons.indexOf(a.substring(7));
+      if(screen==Screen.LOADOUT){if(loadoutSlot==0)primaryIdx=idx;else secondaryIdx=idx;savePrefs();}
+      else{curWeapon=idx;wheelOpen=false;addFeed("Weapon: "+weapon().name);reloading=false;}}
+    else if(a.equals("resume"))paused=false;
+    else if(a.equals("restart")){paused=false;startMatch(multi);}
+    else if(a.equals("quit_match")){paused=false;inMatch=false;if(net!=null){net.close();net=null;}screen=Screen.MENU;}
+    else if(a.equals("rematch")){rematchMine=true;
+      if(multi&&net!=null&&net.isConnected()){net.send("REMATCH");addFeed(rematchPeer?"Rematch!":"Waiting for opponent rematch...");if(rematchPeer)startMatch(true);}
+      else startMatch(multi);}
+    else if(a.equals("next_settings"))screen=Screen.SETTINGS2;
+    else if(a.equals("back_settings"))screen=Screen.SETTINGS;
+    else if(a.equals("set_language")){bangla=!bangla;savePrefs();toast(bangla?"ভাষা: বাংলা":"Language: English");}
+    else if(a.equals("set_crosshair_style")){crossStyle=(crossStyle+1)%3;savePrefs();}
+    else if(a.equals("set_crosshair_color")){crossColorIdx=(crossColorIdx+1)%5;savePrefs();}
+    else if(a.equals("set_hud_size")){hudSizeIdx=(hudSizeIdx+1)%3;savePrefs();}
+    else if(a.equals("set_hud_opacity")){hudOpacityIdx=(hudOpacityIdx+1)%4;savePrefs();}
+    else if(a.equals("set_autofire")){autoFire=!autoFire;savePrefs();}
+    else if(a.equals("set_aimassist")){aimAssist=(aimAssist+1)%3;savePrefs();}
+    else if(a.equals("set_sfxvol")){sfxVolIdx=(sfxVolIdx+1)%4;savePrefs();SoundFx.setVolume(sfxVolIdx/3f);SoundFx.play(soundOn,"pickup");}
+    else if(a.equals("set_musicvol")){musicVolIdx=(musicVolIdx+1)%4;savePrefs();MusicFx.update(musicVolIdx);}
+    else if(a.equals("set_vibint")){vibIntIdx=(vibIntIdx+1)%3;savePrefs();vibrate(80);}
+    else if(a.equals("set_fps")){fpsOn=!fpsOn;savePrefs();}
+    else if(a.equals("set_colorblind")){colorblind=!colorblind;savePrefs();}
+    else if(a.equals("set_dmgnum")){dmgNum=!dmgNum;savePrefs();}
+    else if(a.equals("set_quality")){qualityIdx=(qualityIdx+1)%3;savePrefs();}
+    else if(a.equals("perk_cycle")){int i=0;for(int k=0;k<PERKS.length;k++)if(PERKS[k].equals(perk))i=k;
+      perk=PERKS[(i+1)%PERKS.length];savePrefs();toast("Perk: "+PERK_NAMES[(i+1)%PERKS.length]);}
+    else if(a.equals("color_cycle")){accentIdx=(accentIdx+1)%ACCENTS.length;savePrefs();}
+    else if(a.equals("torch")){torchOn=!torchOn;applyTorch();toast(torchOn?"Flashlight ON (camera torch if available)":"Flashlight OFF");}
+    else if(a.equals("reconnect")){if(multi&&net!=null){netStatus="Reconnecting...";addFeed("Reconnecting to opponent...");
+        if(net.peerName!=null)net.send("HELLO|"+playerName+"|"+roomCode);}
+      else toast("Reconnect only in multiplayer");}
+    else if(a.equals("cover")){if(inCover!=null){inCover=null;addFeed("Left cover");}
+      else{ // nearest cover
+        Cover best=null;float bd=1e9f;for(Cover c:covers){float d=(float)Math.hypot(c.x-0.5f,c.y-0.6f)+c.depth*0.01f;if(d<bd){bd=d;best=c;}}
+        inCover=best;crouch=false;addFeed("Behind "+(best!=null?best.name:"cover")+" — damage -70%. Hold AIM to peek.");
+        SoundFx.play(soundOn,"pickup");vibrate(50);}}
+    else if(a.startsWith("cover_")){int i=Integer.parseInt(a.substring(6));
+      if(i<covers.size()){inCover=covers.get(i);addFeed("Behind "+inCover.name+" — damage -70%. Hold AIM to peek.");}}
+    else if(a.equals("crouch")){crouch=!crouch;addFeed(crouch?"Crouching — damage -30%, harder to hit":"Standing");}
+    else if(a.equals("shield")){if(shieldsLeft<=0){addText(.5f,.7f,"No shields left — killstreak/pickups give more",0xFFFFCC80);}
+      else{shieldsLeft--;shieldUntil=System.currentTimeMillis()+6000;addFeed("Deployable shield up! Damage -80% for 6s ("+shieldsLeft+" left)");
+        SoundFx.play(soundOn,"lock");vibrate(70);}}
+    else if(a.equals("decoy")){if(decoysLeft<=0){addText(.5f,.7f,"No decoy left this round",0xFFFFCC80);}
+      else{decoysLeft--;decoyUntil=System.currentTimeMillis()+8000;addFeed("Decoy hologram deployed — enemies shoot it!");
+        SoundFx.play(soundOn,"scan");}}
+    else if(a.equals("ping_marker")){pingX=aimX();pingY=aimY();pingMarkAt=System.currentTimeMillis();
+      addFeed("Ping marked");SoundFx.play(soundOn,"click");
+      if(multi&&net!=null)net.send("MARK|"+pingX+"|"+pingY);}
+    else if(a.equals("grenade_type")){grenadeType=grenadeType.equals("frag")?"smoke":grenadeType.equals("smoke")?"flash":"frag";
+      addFeed("Grenade type: "+grenadeType.toUpperCase(Locale.US));}
+    // in-game
+    else if(a.equals("fire")){/* hold handled in touch */}
+    else if(a.equals("aim")){/* hold handled in touch */}
+    else if(a.equals("reload"))startReload();
+    else if(a.equals("switch")){curWeapon=(curWeapon==primaryIdx)?secondaryIdx:primaryIdx;reloading=false;addFeed("Weapon: "+weapon().name);SoundFx.play(soundOn,"reload");}
+    else if(a.equals("wheel"))wheelOpen=!wheelOpen;
+    else if(a.equals("grenade"))throwGrenade();
+    else if(a.equals("scan"))scanFloor();
+    else if(a.equals("pickup"))collectPickup();
+    else if(a.equals("chat"))chatOpen=!chatOpen;
+    else if(a.startsWith("quickchat_")){String[] msgs={"GG!","Nice shot!","Come on!","Need ammo!","Watch out!","Rematch?"};
+      int i=Integer.parseInt(a.substring(10));String msg=msgs[Math.min(i,msgs.length-1)];
+      addFeed(playerName+": "+msg);chatOpen=false;
+      if(multi&&net!=null)net.send("CHAT|"+msg);
+      else ui.postDelayed(new Runnable(){public void run(){if(inMatch)addFeed((targets.isEmpty()?"Bot":targets.get(0).name)+": Let's go!");}},900);}
+    else if(a.equals("pause"))paused=true;
+  }
+
+  // ---------- View: drawing + touch ----------
+  class GameView extends View{
+    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG); RectF tmp=new RectF();
+    GameView(Context c){super(c);setFocusable(true);}
+    float W,H,U; // U = unit
+    protected void onDraw(Canvas cv){W=getWidth();H=getHeight();U=Math.min(W,H)/100f;buttons.clear();
+      float shx=0,shy=0;if(shakeOn&&trauma>0){float s=trauma*trauma*U*1.4f;shx=(rnd.nextFloat()-.5f)*s;shy=(rnd.nextFloat()-.5f)*s;}
+      cv.save();cv.translate(shx,shy);
+      if(screen==Screen.GAME||screen==Screen.RESULT){if(!cameraActive)drawFallbackRoom(cv);drawGame(cv);}
+      else{drawMenuBg(cv);
+        if(screen==Screen.MENU)drawMenu(cv);
+        else if(screen==Screen.PRACTICE_SETUP)drawPracticeSetup(cv);
+        else if(screen==Screen.CONNECT)drawConnect(cv);
+        else if(screen==Screen.HOST_WAIT)drawHostWait(cv);
+        else if(screen==Screen.SETTINGS)drawSettings(cv);
+        else if(screen==Screen.SETTINGS2)drawSettings2(cv);
+        else if(screen==Screen.LOADOUT)drawLoadout(cv);
+        else if(screen==Screen.HELP)drawHelp(cv);}
+      cv.restore();}
+    void text(Canvas cv,String s,float x,float y,float size,int color,Paint.Align al,boolean bold){
+      p.setColor(color);p.setTextSize(size*U);p.setTextAlign(al);
+      p.setTypeface(bold?Typeface.create(Typeface.DEFAULT,Typeface.BOLD):Typeface.DEFAULT);
+      p.setShadowLayer(4,0,2,0xAA000000);cv.drawText(s,x,y,p);p.clearShadowLayer();}
+    void panel(Canvas cv,RectF r,int fill,int stroke){p.setStyle(Paint.Style.FILL);p.setColor(fill);
+      cv.drawRoundRect(r,U*1.6f,U*1.6f,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.28f);p.setColor(stroke);
+      cv.drawRoundRect(r,U*1.6f,U*1.6f,p);p.setStyle(Paint.Style.FILL);}
+    void btn(Canvas cv,String action,String label,RectF r,int color,boolean selected){
+      buttons.add(new BtnPx(action,label,new RectF(r),color));
+      int alpha=(int)(255*(0.45f+hudOpacityIdx*0.18f));
+      panel(cv,r,selected?(alpha<<24)|0x0E4D5C:(alpha<<24)|0x121E2E,selected?0xFF00E5FF:color);
+      text(cv,tr(label),r.centerX(),r.centerY()+U*1.1f,Math.min(3.4f,r.height()/U*0.34f),0xFFFFFFFF,Paint.Align.CENTER,true);}
+    void btns(Canvas cv,List<UiLayout.Btn> list,Set<String> selected){
+      for(UiLayout.Btn b:list){RectF r=new RectF(b.x*W,b.y*H,(b.x+b.w)*W,(b.y+b.h)*H);
+        String label=b.label;
+        if(b.action.equals("set_fireside"))label="FIRE SIDE: "+(fireRight?"RIGHT":"LEFT");
+        if(b.action.equals("set_sound"))label="SOUND: "+(soundOn?"ON":"OFF");
+        if(b.action.equals("set_vibrate"))label="VIBRATION: "+(vibrateOn?"ON":"OFF");
+        if(b.action.equals("set_shake"))label="SHAKE: "+(shakeOn?"ON":"OFF");
+        if(b.action.equals("set_gyro"))label="GYRO AIM: "+(gyroOn?"ON":"OFF");
+        if(b.action.equals("set_person"))label="PERSON DETECT: "+(personDetect?"ON":"OFF");
+        if(b.action.equals("set_name"))label="PLAYER NAME: "+playerName;
+        if(b.action.equals("slot_primary"))label="PRIMARY: "+Weapons.ALL.get(primaryIdx).name;
+        if(b.action.equals("slot_secondary"))label="SECONDARY: "+Weapons.ALL.get(secondaryIdx).name;
+        if(b.action.equals("set_language"))label="LANGUAGE: "+(bangla?"বাংলা":"English");
+        if(b.action.equals("set_crosshair_style"))label="CROSSHAIR: "+(crossStyle==0?"Cross":crossStyle==1?"Dot":"Circle");
+        if(b.action.equals("set_crosshair_color"))label="CROSSHAIR COLOUR: "+new String[]{"White","Cyan","Yellow","Pink","Green"}[crossColorIdx];
+        if(b.action.equals("set_hud_size"))label="HUD SIZE: "+new String[]{"Small","Medium","Large"}[hudSizeIdx];
+        if(b.action.equals("set_hud_opacity"))label="HUD OPACITY: "+(hudOpacityIdx+1)+"/4";
+        if(b.action.equals("set_autofire"))label="AUTO-FIRE: "+(autoFire?"ON":"OFF");
+        if(b.action.equals("set_aimassist"))label="AIM ASSIST: "+new String[]{"OFF","LOW","HIGH"}[aimAssist];
+        if(b.action.equals("set_sfxvol"))label="SFX VOLUME: "+sfxVolIdx+"/3";
+        if(b.action.equals("set_musicvol"))label="MUSIC VOLUME: "+musicVolIdx+"/3";
+        if(b.action.equals("set_vibint"))label="VIBRATION POWER: "+new String[]{"LOW","MED","HIGH"}[vibIntIdx];
+        if(b.action.equals("set_fps"))label="FPS COUNTER: "+(fpsOn?"ON":"OFF");
+        if(b.action.equals("set_colorblind"))label="COLOURBLIND: "+(colorblind?"ON":"OFF");
+        if(b.action.equals("set_dmgnum"))label="DAMAGE NUMBERS: "+(dmgNum?"ON":"OFF");
+        if(b.action.equals("set_quality"))label="GRAPHICS: "+new String[]{"LOW","MED","HIGH"}[qualityIdx];
+        btn(cv,b.action,label,r,0xFF00B8D4,selected!=null&&selected.contains(b.action));}}
+    Set<String> sel(String...a){return new HashSet<String>(Arrays.asList(a));}
+    void drawMenuBg(Canvas cv){ // deep gradient + hologram rings + grid floor
+      LinearGradient g=new LinearGradient(0,0,0,H,0xFF06121F,0xFF0B2A3F,Shader.TileMode.CLAMP);
+      p.setShader(g);cv.drawRect(0,0,W,H,p);p.setShader(null);
+      p.setStyle(Paint.Style.STROKE);
+      for(int i=0;i<5;i++){p.setColor(0x2200E5FF);p.setStrokeWidth(U*0.3f);
+        cv.drawCircle(W*0.5f,H*0.30f,U*(10+i*7),p);}
+      p.setColor(0x3300E5FF);
+      for(int i=0;i<=10;i++){float x=W*i/10f;cv.drawLine(W*0.5f+(x-W*0.5f)*0.25f,H*0.72f,x,H,p);}
+      for(int i=0;i<5;i++){float y=H*0.72f+(H*0.28f)*(i*i)/16f;cv.drawLine(0,y,W,y,p);}
+      p.setStyle(Paint.Style.FILL);}
+    void drawMenu(Canvas cv){
+      text(cv,"TAG ARENA",W/2,H*0.15f,11,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"A R",W/2,H*0.215f,7,0xFF00E5FF,Paint.Align.CENTER,true);
+      text(cv,"Real-room AR shooter • "+Weapons.ALL.size()+" weapons • No database, room-code P2P",W/2,H*0.27f,2.7f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      btns(cv,UiLayout.menu(),null);
+      text(cv,"Clear your play space. Watch where you walk!",W/2,H*0.90f,2.8f,0xFFFFCC80,Paint.Align.CENTER,true);
+      text(cv,statsLine(),W/2,H*0.945f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawPracticeSetup(Canvas cv){
+      text(cv,"PRACTICE vs BOTS",W/2,H*0.14f,6,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"Hologram bots in your room — they move and shoot back. Dodge with the joystick!",W/2,H*0.21f,2.8f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      text(cv,"BOTS",W*0.14f,H*0.33f,3,0xFF00E5FF,Paint.Align.LEFT,true);
+      text(cv,"DIFFICULTY",W*0.14f,H*0.455f,3,0xFF00E5FF,Paint.Align.LEFT,true);
+      text(cv,"MODE",W*0.14f,H*0.575f,3,0xFF00E5FF,Paint.Align.LEFT,true);
+      btns(cv,UiLayout.practiceSetup(),sel("bots"+botCount,difficulty==0?"diff_easy":difficulty==1?"diff_normal":"diff_hard",matchType.equals("dm")?"mode_dm":"mode_elim"));}
+    void drawConnect(Canvas cv){
+      String title=connectKind.equals("lan")?"SAME ROOM — WiFi / HOTSPOT":connectKind.equals("online")?"ONLINE FAR — ROOM CODE":"MANUAL INVITE — NO SERVER AT ALL";
+      text(cv,title,W/2,H*0.14f,5.2f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      String[] lines=connectKind.equals("lan")?
+        new String[]{"Both phones on same WiFi, or one phone's hotspot.","Host creates a room code. Friend joins with the code.","No account. No database. Direct phone-to-phone."}:
+        connectKind.equals("online")?
+        new String[]{"Play from far away. Host gets a 6-character room code.","Friend joins with the code from anywhere.","Only a temporary relay passes the code — game data goes","direct phone-to-phone. Nothing is stored anywhere."}:
+        new String[]{"Host shares an invite code (WhatsApp, anything).","Friend pastes it, sends a reply code back.","100% direct peer-to-peer. No server, no database."};
+      float y=H*0.22f;for(String l:lines){text(cv,l,W/2,y,3,0xFFCFD8DC,Paint.Align.CENTER,false);y+=U*4.6f;}
+      text(cv,"Match: "+(matchType.equals("dm")?"Deathmatch (first to 5)":"Team Elimination (best of 3)")+" — tap to change",W/2,H*0.345f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
+      buttons.add(new BtnPx(matchType.equals("dm")?"mode_elim":"mode_dm","mode",new RectF(W*0.2f,H*0.31f,W*0.8f,H*0.365f),0));
+      btns(cv,UiLayout.connectSetup(),sel(connectKind.equals("manual")?"manual":""));
+      if(connectKind.equals("online"))text(cv,"Note: some mobile networks block direct P2P. If it fails, game shows the real reason — try WiFi or manual invite.",W/2,H*0.68f,2.4f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawHostWait(Canvas cv){
+      text(cv,amHost?"YOUR ROOM":"JOINING ROOM",W/2,H*0.16f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      panel(cv,new RectF(W*0.22f,H*0.22f,W*0.78f,H*0.40f),0xCC0B2A3F,0xFF00E5FF);
+      text(cv,roomCode,W/2,H*0.345f,11,0xFF00E5FF,Paint.Align.CENTER,true);
+      text(cv,"room code — tell your friend",W/2,H*0.385f,2.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      // wrap status
+      String s=netStatus;int max=44;float y=H*0.46f;
+      while(s.length()>0){String line=s.length()<=max?s:s.substring(0,s.lastIndexOf(' ',max)>0?s.lastIndexOf(' ',max):max);
+        text(cv,line,W/2,y,2.9f,0xFFFFFFFF,Paint.Align.CENTER,false);y+=U*4.4f;s=s.substring(line.length()).trim();}
+      if(netIsManual&&!amHost&&manualReply.length()>0)text(cv,"Reply code ready — tap SHARE INVITE to send it back",W/2,y+U*2,2.7f,0xFFFFCC80,Paint.Align.CENTER,true);
+      for(UiLayout.Btn b:UiLayout.hostWait()){
+        if(b.action.equals("paste_reply")&&!(netIsManual&&amHost))continue;
+        RectF r=new RectF(b.x*W,b.y*H,(b.x+b.w)*W,(b.y+b.h)*H);
+        btn(cv,b.action,b.action.equals("share_invite")&&(netIsManual&&!amHost)?"SHARE REPLY CODE":b.label,r,0xFF00B8D4,false);}}
+    void drawSettings(Canvas cv){
+      text(cv,"SETTINGS",W/2,H*0.12f,6,0xFFFFFFFF,Paint.Align.CENTER,true);
+      btns(cv,UiLayout.settings(),null);
+      float[] tr=UiLayout.SENS_TRACK;RectF track=new RectF(tr[0]*W,tr[1]*H,(tr[0]+tr[2])*W,(tr[1]+tr[3])*H);
+      text(cv,"AIM SENSITIVITY: "+String.format(Locale.US,"%.1f",sensitivity),W*0.14f,H*0.325f,3,0xFF00E5FF,Paint.Align.LEFT,true);
+      panel(cv,track,0xB3121E2E,0xFF00B8D4);
+      float kx=track.left+track.width()*((sensitivity-0.5f)/1.5f);
+      p.setColor(0xFF00E5FF);cv.drawCircle(kx,track.centerY(),U*2.6f,p);
+      text(cv,"All settings save on this phone only.",W/2,H*0.76f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
+    void drawSettings2(Canvas cv){
+      text(cv,"MORE OPTIONS",W/2,H*0.10f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      btns(cv,UiLayout.settings2(),null);}
+    void drawLoadout(Canvas cv){
+      text(cv,"WEAPONS / LOADOUT",W/2,H*0.09f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      btns(cv,UiLayout.loadoutSlots(),sel(loadoutSlot==0?"slot_primary":"slot_secondary"));
+      int selIdx=loadoutSlot==0?primaryIdx:secondaryIdx;
+      for(UiLayout.Btn b:UiLayout.weaponGrid()){
+        int idx=Weapons.indexOf(b.action.substring(7));Weapons.W w=Weapons.ALL.get(idx);
+        RectF r=new RectF(b.x*W,b.y*H,(b.x+b.w)*W,(b.y+b.h)*H);
+        buttons.add(new BtnPx(b.action,b.label,new RectF(r),w.color));
+        panel(cv,r,idx==selIdx?0xCC0E4D5C:0xB3121E2E,idx==selIdx?0xFF00E5FF:w.color);
+        text(cv,w.name,r.centerX(),r.centerY()-U*0.4f,2.9f,0xFFFFFFFF,Paint.Align.CENTER,true);
+        text(cv,"DMG "+Math.round(w.dmg*(w.pellets>1?w.pellets:1))+" • MAG "+(w.mag>900?"∞":w.mag),r.centerX(),r.centerY()+U*3.2f,2.2f,0xFFB0BEC5,Paint.Align.CENTER,false);}
+      Weapons.W w=Weapons.ALL.get(selIdx);
+      int pi=0;for(int k=0;k<PERKS.length;k++)if(PERKS[k].equals(perk))pi=k;
+      btn(cv,"perk_cycle","PERK: "+PERK_NAMES[pi],new RectF(W*0.04f,H*0.915f,W*0.48f,H*0.97f),0xFFCE93D8,false);
+      btn(cv,"color_cycle","WEAPON COLOUR",new RectF(W*0.52f,H*0.915f,W*0.96f,H*0.97f),ACCENTS[accentIdx],false);
+      text(cv,w.name+": "+w.desc,W/2,H*0.905f,2.6f,0xFFFFCC80,Paint.Align.CENTER,true);}
+    void drawHelp(Canvas cv){
+      text(cv,"HOW TO PLAY",W/2,H*0.12f,6,0xFFFFFFFF,Paint.Align.CENTER,true);
+      String[] lines={"• Drag on screen (or move phone with Gyro Aim) to aim. Hold AIM to zoom, FIRE to shoot.",
+        "• Left joystick = dodge. Moving makes bots/opponent miss more.",
+        "• SCAN FLOOR finds pickups: ammo, missiles, medkit, armor, grenades. Tap the crate.",
+        "• WEAPONS wheel = all "+Weapons.ALL.size()+" weapons. SWITCH swaps primary/secondary. RELOAD button reloads.",
+        "• Missile Launcher: keep crosshair on target until LOCKED, then fire — missile homes in.",
+        "• Railgun: hold FIRE to charge, release to fire piercing beam. Knife only works up close.",
+        "• Headshots do bonus damage. Armor absorbs 60% until it breaks.",
+        "• Same Room: same WiFi/hotspot + room code. Online Far: room code from anywhere.",
+        "• No database, no account. Nothing about you is stored on any server.",
+        "","SAFETY: Clear furniture/trip hazards. Never run while looking at the phone.",
+        "Do not point/play in public places where people may misunderstand. Play safe!",
+        "• LOW LIFE: arrows show nearest cover + distance. COVER button hides (-70% damage),",
+        "  hold AIM to peek. CROUCH -30%. SHIELD -80% for 6s. Scan floor = medkit first when low.",
+        "• Killstreaks: 3 tags UAV, 5 extra shield, 7 missile rain. DECOY draws enemy fire.",
+        "• Grenade types: frag / smoke / flash (tap type button). PING marks a spot."};
+      float y=H*0.20f;for(String l:lines){text(cv,l,W*0.06f,y,2.75f,l.startsWith("SAFETY")?0xFFFFCC80:0xFFECEFF1,Paint.Align.LEFT,false);y+=U*5.2f;}
+      btns(cv,UiLayout.help(),null);}
+    void drawFallbackRoom(Canvas cv){ // hologram room when camera off/denied (also testable)
+      LinearGradient g=new LinearGradient(0,0,0,H,0xFF263238,0xFF102027,Shader.TileMode.CLAMP);
+      p.setShader(g);cv.drawRect(0,0,W,H,p);p.setShader(null);
+      p.setColor(0xFF37474F);cv.drawRect(W*0.08f,H*0.08f,W*0.92f,H*0.62f,p); // back wall
+      p.setColor(0xFF546E7A);cv.drawRect(W*0.62f,H*0.16f,W*0.86f,H*0.44f,p); // window
+      p.setColor(0xFF78909C);for(int i=1;i<3;i++)cv.drawRect(W*0.62f+i*W*0.08f,H*0.16f,W*0.625f+i*W*0.08f,H*0.44f,p);
+      p.setColor(0xFF1B2A32);Path floor=new Path();floor.moveTo(0,H);floor.lineTo(W,H);floor.lineTo(W*0.92f,H*0.62f);floor.lineTo(W*0.08f,H*0.62f);floor.close();cv.drawPath(floor,p);
+      p.setStyle(Paint.Style.STROKE);p.setColor(0x4400E5FF);p.setStrokeWidth(U*0.25f);
+      for(int i=0;i<=8;i++){float x=W*i/8f;cv.drawLine(W*0.5f+(x-W*0.5f)*0.18f,H*0.62f,x,H,p);}
+      for(int i=1;i<5;i++){float y=H*0.62f+H*0.38f*i*i/16f;cv.drawLine(0,y,W,y,p);}
+      p.setStyle(Paint.Style.FILL);
+      text(cv,cameraActive?"":"CAMERA OFF — hologram room (enable camera for real-room AR)",W/2,H*0.055f,2.3f,0xAAFFFFFF,Paint.Align.CENTER,false);}
+    void drawCovers(Canvas cv,long now,boolean personMode){
+      boolean low=playerHp>0&&playerHp<170;
+      if(!personMode)for(int i=0;i<covers.size();i++){Cover c=covers.get(i);
+        float cx=c.x*W,cy=c.y*H,sc=GameLogic.clamp(14f/c.depth,0.6f,1.8f);
+        float cw=U*11*sc,ch=U*13*sc;
+        boolean glow=low||inCover==c;
+        panel(cv,new RectF(cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2),glow?0xCC1B5E20:0xAA263238,glow?0xFF69F0AE:0xFF78909C);
+        p.setStyle(Paint.Style.STROKE);p.setColor(glow?0xFF69F0AE:0xFF546E7A);p.setStrokeWidth(U*0.35f);
+        cv.drawLine(cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2,p);cv.drawLine(cx+cw/2,cy-ch/2,cx-cw/2,cy+ch/2,p);p.setStyle(Paint.Style.FILL);
+        text(cv,c.name+(inCover==c?" (YOU)":""),cx,cy+U*1,2.6f,0xFFFFFFFF,Paint.Align.CENTER,true);
+        buttons.add(new BtnPx("cover_"+i,"",new RectF(cx-cw/2,cy-ch/2,cx+cw/2,cy+ch/2),0));}
+      if(low){ // cover finder arrows + distance, red pulse
+        float pulse=0.55f+0.45f*(float)Math.sin(now/160.0);
+        RadialGradient rg=new RadialGradient(W/2,H/2,Math.max(W,H)*0.60f,0x00000000,
+          ((int)(170*pulse)<<24)|0xFF0000,Shader.TileMode.CLAMP);
+        p.setShader(rg);cv.drawRect(0,0,W,H,p);p.setShader(null);
+        text(cv,bangla?"জীবন কম! আড়ালে যাও!":"LOW LIFE — GET TO COVER!",W/2,H*0.125f,4.4f,0xFFFF5252,Paint.Align.CENTER,true);
+        if(personMode){
+          text(cv,"Move to a wall / furniture side, or tap SHIELD!",W/2,H*0.17f,3.4f,0xFFFFCC80,Paint.Align.CENTER,true);
+          drawArrow(cv,W*0.08f,H*0.5f,-1,0);drawArrow(cv,W*0.92f,H*0.5f,1,0);}
+        else{List<Cover> sorted=new ArrayList<Cover>(covers);
+          Collections.sort(sorted,new Comparator<Cover>(){public int compare(Cover a,Cover b){return Float.compare(a.depth,b.depth);}});
+          for(int i=0;i<Math.min(2,sorted.size());i++){Cover c=sorted.get(i);
+            float dx=c.x-0.5f,dy=c.y-0.55f;float len=(float)Math.max(0.001,Math.hypot(dx,dy));
+            float ax=W/2+dx/len*U*26,ay=H*0.55f+dy/len*U*26;
+            drawArrow(cv,ax,ay,dx/len,dy/len);
+            text(cv,c.name+" "+Math.round(c.depth)+"m",ax,ay+U*7,3.2f,0xFF69F0AE,Paint.Align.CENTER,true);}}}}
+    void drawArrow(Canvas cv,float x,float y,float dx,float dy){
+      p.setColor(0xFF69F0AE);Path a=new Path();float sz=U*4.6f;
+      float px=-dy,py=dx;
+      a.moveTo(x+dx*sz,y+dy*sz);a.lineTo(x-dx*sz*0.6f+px*sz*0.7f,y-dy*sz*0.6f+py*sz*0.7f);
+      a.lineTo(x-dx*sz*0.6f-px*sz*0.7f,y-dy*sz*0.6f-py*sz*0.7f);a.close();cv.drawPath(a,p);}
+    void drawTarget(Canvas cv,Target t){
+      if(!t.alive)return;float sc=targetScale(t);float cx=t.x*W,cy=t.y*H;
+      float bw=U*8.5f*sc,bh=U*21f*sc;long now=System.currentTimeMillis();boolean slowed=now<t.slowUntil;
+      int col=t.flash>0.3f?0xFFFFFFFF:slowed?0xFF81D4FA:colorblind?0xFFFF9800:t.bot?0xFF00E5FF:0xFFFF5252;
+      // hologram body: head, torso, legs with scanlines
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.55f);p.setColor(col);
+      cv.drawCircle(cx,cy-bh*0.62f,U*4.2f*sc,p);
+      Path body=new Path();body.moveTo(cx-bw,cy-bh*0.38f);body.lineTo(cx+bw,cy-bh*0.38f);
+      body.lineTo(cx+bw*0.65f,cy+bh*0.25f);body.lineTo(cx+bw*0.8f,cy+bh*0.95f);
+      body.lineTo(cx+bw*0.25f,cy+bh*0.95f);body.lineTo(cx,cy+bh*0.35f);
+      body.lineTo(cx-bw*0.25f,cy+bh*0.95f);body.lineTo(cx-bw*0.8f,cy+bh*0.95f);
+      body.lineTo(cx-bw*0.65f,cy+bh*0.25f);body.close();cv.drawPath(body,p);
+      p.setColor((col&0x00FFFFFF)|0x33000000);p.setStyle(Paint.Style.FILL);cv.drawPath(body,p);
+      p.setStyle(Paint.Style.STROKE);p.setColor(0x5500E5FF);p.setStrokeWidth(U*0.2f);
+      for(int i=0;i<6;i++){float y=cy-bh*0.35f+i*bh*0.22f;cv.drawLine(cx-bw,y,cx+bw,y,p);}
+      p.setStyle(Paint.Style.FILL);
+      if(t.telegraph>0){p.setColor(0xFFFF1744);cv.drawCircle(cx+bw*0.9f,cy-bh*0.2f,U*1.1f,p);
+        p.setStyle(Paint.Style.STROKE);p.setColor(0x88FF1744);cv.drawLine(cx+bw*0.9f,cy-bh*0.2f,W/2,H*0.55f,p);p.setStyle(Paint.Style.FILL);}
+      if(locked==t){p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFF1744);p.setStrokeWidth(U*0.5f);
+        cv.drawCircle(cx,cy,bh*0.85f,p);p.setStyle(Paint.Style.FILL);
+        text(cv,"LOCKED",cx,cy-bh*1.02f,3.2f,0xFFFF1744,Paint.Align.CENTER,true);}
+      else if(weapon().kind==Weapons.Kind.HOMING&&lockTime>0.05f){
+        p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFFCC80);p.setStrokeWidth(U*0.5f);
+        cv.drawArc(new RectF(cx-bh*0.85f,cy-bh*0.85f,cx+bh*0.85f,cy+bh*0.85f),-90,360*Math.min(1f,lockTime/0.8f),false,p);p.setStyle(Paint.Style.FILL);}
+      // name + hp bar
+      text(cv,t.name+(slowed?" ❄":""),cx,cy-bh*0.86f,3,0xFFFFFFFF,Paint.Align.CENTER,true);
+      RectF bar=new RectF(cx-bw,cy-bh*0.80f,cx+bw,cy-bh*0.80f+U*1.5f);
+      panel(cv,bar,0xAA000000,0xFFFFFFFF);
+      p.setColor(t.hp/t.maxHp>0.35f?0xFF69F0AE:0xFFFF5252);
+      cv.drawRect(bar.left,bar.top,bar.left+bar.width()*Math.max(0,t.hp/t.maxHp),bar.bottom,p);}
+    void drawGun(Canvas cv){
+      Weapons.W w=weapon();float gx=W*(fireRight?0.76f:0.24f),gy=H*0.97f+recoilKick*U*3f;
+      float dir=fireRight?1:-1;long now=System.currentTimeMillis();
+      cv.save();cv.translate(gx,gy);cv.scale(dir,1);cv.rotate(recoilKick*-4f);
+      p.setColor(0xFF212B33);p.setStyle(Paint.Style.FILL);
+      Path g=new Path();
+      if(w.id.equals("knife")){g.moveTo(0,0);g.lineTo(U*4,-U*16);g.lineTo(U*7,-U*15);g.lineTo(U*5,0);g.close();}
+      else if(w.id.equals("bow")||w.id.equals("crossbow")){g.moveTo(-U*6,0);g.lineTo(U*2,-U*20);g.lineTo(U*5,-U*19);g.lineTo(U*3,0);g.close();}
+      else if(w.id.equals("missile")||w.id.equals("grenade")){g.moveTo(-U*7,0);g.lineTo(-U*6,-U*24);g.lineTo(U*3,-U*26);g.lineTo(U*6,0);g.close();}
+      else if(w.id.equals("minigun")||w.id.equals("lmg")){g.moveTo(-U*8,0);g.lineTo(-U*5,-U*20);g.lineTo(U*6,-U*20);g.lineTo(U*8,0);g.close();}
+      else if(w.id.equals("sniper")||w.id.equals("dmr")||w.id.equals("railgun")){g.moveTo(-U*3,0);g.lineTo(U*1,-U*30);g.lineTo(U*4,-U*30);g.lineTo(U*6,0);g.close();}
+      else if(w.id.equals("shotgun")||w.id.equals("flame")||w.id.equals("freeze")){g.moveTo(-U*5,0);g.lineTo(-U*2,-U*22);g.lineTo(U*4,-U*22);g.lineTo(U*7,0);g.close();}
+      else{g.moveTo(-U*4,0);g.lineTo(-U*1,-U*19);g.lineTo(U*4,-U*19);g.lineTo(U*7,0);g.close();}
+      cv.drawPath(g,p);
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.4f);p.setColor(w.color);cv.drawPath(g,p);p.setStyle(Paint.Style.FILL);
+      p.setColor(ACCENTS[accentIdx]);cv.drawRect(-U*1,-U*15,U*4,-U*13.6f,p); // accent stripe
+      if(w.id.equals("sniper")||w.id.equals("dmr")){p.setColor(0xFF10181F);cv.drawCircle(U*1.5f,-U*21,U*2.4f,p);
+        p.setStyle(Paint.Style.STROKE);p.setColor(0xFF90CAF9);cv.drawCircle(U*1.5f,-U*21,U*2.4f,p);p.setStyle(Paint.Style.FILL);}
+      if(now-slashAt<220&&w.id.equals("knife")){p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*1.2f);p.setColor(0xCCFFFFFF);
+        cv.drawArc(new RectF(-U*16,-U*30,U*16,U*2),200,110,false,p);p.setStyle(Paint.Style.FILL);}
+      if(now-muzzleAt<70&&w.kind!=Weapons.Kind.MELEE){ // muzzle flash
+        float mx=U*1.5f,my=-U*(w.id.equals("sniper")?30:20);
+        p.setColor(0xFFFFF59D);Path f=new Path();
+        for(int i=0;i<8;i++){double a=i*Math.PI/4;float r=(i%2==0?U*6:U*2.4f);
+          float px=mx+(float)Math.cos(a)*r,py=my+(float)Math.sin(a)*r;
+          if(i==0)f.moveTo(px,py);else f.lineTo(px,py);}f.close();cv.drawPath(f,p);}
+      cv.restore();
+      // beam / flame visuals to crosshair
+      if(fireHeld&&(w.kind==Weapons.Kind.BEAM||w.kind==Weapons.Kind.CONE)&&magAmmo[curWeapon]>0){
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w.kind==Weapons.Kind.CONE?U*7f:U*1.1f);
+        p.setColor((w.color&0x00FFFFFF)|(w.kind==Weapons.Kind.CONE?0x66000000:0xCC000000));
+        cv.drawLine(gx,H*0.80f,aimX()*W,aimY()*H,p);p.setStyle(Paint.Style.FILL);}}
+    void drawGame(Canvas cv){
+      long now=System.currentTimeMillis();
+      boolean personMode=multi&&personDetect&&connectKind.equals("lan")&&cameraActive;
+      drawCovers(cv,now,personMode);
+      for(Target t:targets)if(!personMode||t.bot)drawTarget(cv,t);
+      if(now<decoyUntil){ // decoy hologram of you
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.5f);p.setColor(ACCENTS[accentIdx]);
+        float dx=W*0.38f,dy=H*0.52f;cv.drawCircle(dx,dy-U*9,U*3.6f,p);
+        cv.drawRect(dx-U*5,dy-U*5,dx+U*5,dy+U*11,p);p.setStyle(Paint.Style.FILL);
+        text(cv,"DECOY",dx,dy-U*14,2.8f,ACCENTS[accentIdx],Paint.Align.CENTER,true);}
+      if(now<smokeUntil){p.setColor(0x55B0BEC5);for(int i=0;i<7;i++)
+        cv.drawCircle(W*(0.3f+i*0.07f),H*(0.45f+(i%3)*0.05f),U*9,p);}
+      if(pingX>=0&&now-pingMarkAt<6000){float px=pingX*W,py=pingY*H;
+        p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFFD740);p.setStrokeWidth(U*0.6f);
+        cv.drawCircle(px,py,U*3.4f,p);cv.drawLine(px,py-U*6,px,py-U*3.4f,p);p.setStyle(Paint.Style.FILL);
+        text(cv,"PING",px,py-U*7,2.8f,0xFFFFD740,Paint.Align.CENTER,true);}
+      if(now<shieldUntil){p.setStyle(Paint.Style.STROKE);p.setColor(0xAA00E5FF);p.setStrokeWidth(U*1.6f);
+        cv.drawArc(new RectF(W*0.28f,H*0.18f,W*0.72f,H*0.92f),200,140,false,p);p.setStyle(Paint.Style.FILL);
+        text(cv,"SHIELD "+Math.ceil((shieldUntil-now)/1000.0)+"s",W/2,H*0.20f,3.4f,0xFF00E5FF,Paint.Align.CENTER,true);}
+      if(torchOn&&!cameraActive){p.setColor(0x33FFF9C4);cv.drawRect(0,0,W,H,p);}
+      if(now<flashScreenUntil){p.setColor(0xE6FFFFFF);cv.drawRect(0,0,W,H,p);
+        text(cv,"FLASHED!",W/2,H*0.5f,7,0xFF37474F,Paint.Align.CENTER,true);}
+      if(personMode){ // detection indicator instead of avatar (real opponent)
+        p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.5f);
+        p.setColor(personRatio>0.18f?0xFF69F0AE:0x88FFFFFF);
+        cv.drawRect(W*(aimX()-.12f),H*(aimY()-.16f),W*(aimX()+.12f),H*(aimY()+.16f),p);p.setStyle(Paint.Style.FILL);
+        text(cv,personRatio>0.18f?"PERSON DETECTED — FIRE!":"Aim at opponent's body",W/2,H*0.16f,3.2f,personRatio>0.18f?0xFF69F0AE:0xFFFFFFFF,Paint.Align.CENTER,true);}
+      // projectiles
+      for(Proj pr:projs){p.setColor(pr.w.color);float sz=U*(pr.w.kind==Weapons.Kind.HOMING?2.6f:1.7f);
+        cv.drawCircle(pr.x*W,pr.y*H,sz,p);
+        if(pr.w.kind==Weapons.Kind.HOMING){p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFF8A65);cv.drawCircle(pr.x*W,pr.y*H,sz*1.9f,p);p.setStyle(Paint.Style.FILL);}}
+      for(Particle pt:parts){p.setColor((pt.color&0x00FFFFFF)|((int)(200*Math.max(0,pt.life/pt.maxLife))<<24));
+        cv.drawCircle(pt.x*W,pt.y*H,pt.size*U*0.35f,p);}
+      drawGun(cv);
+      // sniper scope
+      if(aimHeld&&weapon().zoom>=2.5f){p.setColor(0xE6000000);Path mask=new Path();mask.setFillType(Path.FillType.EVEN_ODD);
+        mask.addRect(0,0,W,H,Path.Direction.CW);mask.addCircle(aimX()*W,aimY()*H,U*34,Path.Direction.CCW);cv.drawPath(mask,p);
+        p.setStyle(Paint.Style.STROKE);p.setColor(0xFF90CAF9);p.setStrokeWidth(U*0.4f);
+        cv.drawCircle(aimX()*W,aimY()*H,U*34,p);
+        cv.drawLine(aimX()*W-U*34,aimY()*H,aimX()*W+U*34,aimY()*H,p);
+        cv.drawLine(aimX()*W,aimY()*H-U*34,aimX()*W,aimY()*H+U*34,p);p.setStyle(Paint.Style.FILL);}
+      // crosshair
+      float cx=aimX()*W,cy=aimY()*H;boolean[] hh={false};Target onT=targetAt(aimX(),aimY(),hh);
+      int[] crossCols={0xFFFFFFFF,0xFF00E5FF,0xFFFFD740,0xFFFF80AB,0xFF69F0AE};
+      int cc=onT!=null?(colorblind?0xFFFF9800:0xFFFF5252):crossCols[crossColorIdx];
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.45f);p.setColor(cc);
+      float gap=U*(2.2f+weapon().spread*0.05f),len=U*3.2f;
+      if(crossStyle==0){cv.drawLine(cx-gap-len,cy,cx-gap,cy,p);cv.drawLine(cx+gap,cy,cx+gap+len,cy,p);
+        cv.drawLine(cx,cy-gap-len,cx,cy-gap,p);cv.drawLine(cx,cy+gap,cx,cy+gap+len,p);
+        cv.drawCircle(cx,cy,U*0.5f,p);}
+      else if(crossStyle==1){p.setStyle(Paint.Style.FILL);cv.drawCircle(cx,cy,U*0.9f,p);}
+      else{cv.drawCircle(cx,cy,U*3.4f,p);p.setStyle(Paint.Style.FILL);cv.drawCircle(cx,cy,U*0.5f,p);}
+      p.setStyle(Paint.Style.FILL);
+      if(now-hitmAtSafe()<180){p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFFD740);p.setStrokeWidth(U*0.6f);
+        float d=U*2.6f;cv.drawLine(cx-d,cy-d,cx-d*0.4f,cy-d*0.4f,p);cv.drawLine(cx+d,cy-d,cx+d*0.4f,cy-d*0.4f,p);
+        cv.drawLine(cx-d,cy+d,cx-d*0.4f,cy+d*0.4f,p);cv.drawLine(cx+d,cy+d,cx+d*0.4f,cy+d*0.4f,p);p.setStyle(Paint.Style.FILL);}
+      if(weapon().kind==Weapons.Kind.CHARGE&&charge>0){p.setStyle(Paint.Style.STROKE);p.setColor(0xFF80CBC4);p.setStrokeWidth(U*0.9f);
+        cv.drawArc(new RectF(cx-U*6,cy-U*6,cx+U*6,cy+U*6),-90,360*Math.min(1f,charge),false,p);p.setStyle(Paint.Style.FILL);
+        text(cv,"CHARGE "+Math.round(Math.min(1f,charge)*100)+"% — release FIRE",cx,cy+U*10,2.8f,0xFF80CBC4,Paint.Align.CENTER,true);}
+      if(weapon().id.equals("minigun")&&fireHeld&&spinUp<0.6f)text(cv,"SPINNING UP...",cx,cy+U*10,3,0xFFFFCC80,Paint.Align.CENTER,true);
+      // damage direction
+      if(now-damageDirAt<900){p.setStyle(Paint.Style.STROKE);p.setColor(0xCCFF1744);p.setStrokeWidth(U*1.4f);
+        cv.drawArc(new RectF(W/2-U*16,H/2-U*16,W/2+U*16,H/2+U*16),(float)Math.toDegrees(damageDirAng)-35,70,false,p);p.setStyle(Paint.Style.FILL);}
+      // low HP vignette
+      if(playerHp<170&&playerHp>0){RadialGradient rg=new RadialGradient(W/2,H/2,Math.max(W,H)*0.62f,0x00000000,0xAAFF0000,Shader.TileMode.CLAMP);
+        p.setShader(rg);cv.drawRect(0,0,W,H,p);p.setShader(null);}
+      drawHud(cv,now);
+      for(FloatText t:texts)text(cv,t.s,t.x*W,t.y*H,3.6f,(t.color&0x00FFFFFF)|((int)(255*Math.max(0,Math.min(1,t.life)))<<24),Paint.Align.CENTER,true);
+      if(now<roundEndAt&&roundBanner.length()>0)text(cv,roundBanner,W/2,H*0.30f,8,0xFFFFD740,Paint.Align.CENTER,true);
+      if(playerHp<=0)text(cv,"TAGGED OUT!",W/2,H*0.40f,9,0xFFFF5252,Paint.Align.CENTER,true);
+      if(wheelOpen)drawWheel(cv);
+      if(chatOpen)drawChat(cv);
+      if(paused){p.setColor(0xB3000000);cv.drawRect(0,0,W,H,p);
+        text(cv,"PAUSED",W/2,H*0.26f,8,0xFFFFFFFF,Paint.Align.CENTER,true);
+        List<UiLayout.Btn> pb=new ArrayList<UiLayout.Btn>();
+        for(UiLayout.Btn b:UiLayout.pause())if(multi||!b.action.equals("reconnect"))pb.add(b);
+        btns(cv,pb,sel(torchOn?"torch":""));}
+      if(screen==Screen.RESULT)drawResult(cv);}
+    long hitmAtSafe(){return hitmarkAt;}
+    void drawHud(Canvas cv,long now){
+      Weapons.W w=weapon();
+      // top bar: score
+      panel(cv,new RectF(W*0.30f,H*0.015f,W*0.70f,H*0.085f),0xAA0B1C2A,0xFF00B8D4);
+      String score=matchType.equals("dm")?("TAGS  "+tagsP+" — "+tagsO+"  •  first to 5"):
+        ("ROUND "+round+"   •   "+winsP+" — "+winsO+"   •   best of 3");
+      text(cv,score,W/2,H*0.062f,3.4f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      // radar
+      float rx=W*0.075f,ry=H*0.11f,rr=U*6.5f;
+      p.setColor(0xAA0B1C2A);cv.drawCircle(rx,ry,rr,p);
+      p.setStyle(Paint.Style.STROKE);p.setColor(0xFF00B8D4);p.setStrokeWidth(U*0.3f);cv.drawCircle(rx,ry,rr,p);cv.drawCircle(rx,ry,rr*0.55f,p);p.setStyle(Paint.Style.FILL);
+      p.setColor(0xFF69F0AE);cv.drawCircle(rx,ry,U*0.9f,p);
+      for(Target t:targets)if(t.alive){p.setColor(0xFFFF5252);
+        cv.drawCircle(rx+(t.x-0.5f)*rr*1.7f,ry+(t.y-0.46f)*rr*1.7f,U*1.0f,p);}
+      text(cv,"RADAR",rx,ry+rr+U*3.4f,2.2f,0xFFB0BEC5,Paint.Align.CENTER,true);
+      // HP + armor bottom-left-ish top under radar
+      RectF hpBar=new RectF(W*0.025f,H*0.205f,W*0.30f,H*0.24f);
+      panel(cv,hpBar,0xAA000000,0xFFFFFFFF);
+      p.setColor(playerHp>170?0xFF69F0AE:0xFFFF5252);
+      cv.drawRect(hpBar.left,hpBar.top,hpBar.left+hpBar.width()*Math.max(0,playerHp/500f),hpBar.bottom,p);
+      text(cv,"HP "+Math.round(playerHp)+" / 500",hpBar.left+U*1.5f,hpBar.bottom-U*1.2f,2.9f,0xFFFFFFFF,Paint.Align.LEFT,true);
+      if(playerArmor>0){RectF ab=new RectF(W*0.025f,H*0.245f,W*0.30f,H*0.268f);panel(cv,ab,0xAA000000,0xFF80DEEA);
+        p.setColor(0xFF80DEEA);cv.drawRect(ab.left,ab.top,ab.left+ab.width()*(playerArmor/200f),ab.bottom,p);
+        text(cv,"ARMOR "+Math.round(playerArmor),ab.left+U*1.5f,ab.bottom-U*0.4f,2.2f,0xFF06222B,Paint.Align.LEFT,true);}
+      // kill feed top-right
+      float fy=H*0.05f;for(int i=0;i<feed.size();i++){if(now-feedAt.get(i)>6000)continue;
+        text(cv,feed.get(i),W*0.975f,fy,2.6f,0xE6FFFFFF,Paint.Align.RIGHT,false);fy+=U*4.2f;}
+      // weapon + ammo bottom centre-right
+      String ammo=w.kind==Weapons.Kind.MELEE?"∞":magAmmo[curWeapon]+" / "+reserveAmmo[curWeapon];
+      text(cv,w.name,W*(fireRight?0.70f:0.30f),H*0.845f,3.6f,w.color,Paint.Align.CENTER,true);
+      text(cv,ammo,W*(fireRight?0.70f:0.30f),H*0.905f,6,MagLow()?0xFFFF5252:0xFFFFFFFF,Paint.Align.CENTER,true);
+      if(reloading)text(cv,"RELOADING...",W/2,H*0.68f,3.6f,0xFFFFCC80,Paint.Align.CENTER,true);
+      // buttons
+      float fireCx=W*(fireRight?0.895f:0.105f),fireCy=H*0.74f;
+      float hudScale=hudSizeIdx==0?0.8f:hudSizeIdx==1?1f:1.25f;
+      circleBtn(cv,"fire","FIRE",fireCx,fireCy,U*10.5f*hudScale,colorblind?0xFFFF9800:0xFFFF5252,fireHeld);
+      circleBtn(cv,"aim","AIM",W*(fireRight?0.755f:0.245f),H*0.74f,U*7f*hudScale,0xFF00B8D4,aimHeld);
+      smallBtn(cv,"reload","RELOAD",W*(fireRight?0.895f:0.105f),H*0.555f);
+      smallBtn(cv,"switch","SWITCH",W*(fireRight?0.755f:0.245f),H*0.555f);
+      smallBtn(cv,"wheel","WEAPONS",W*(fireRight?0.895f:0.105f),H*0.455f);
+      smallBtn(cv,"grenade","GRENADE x"+grenades,W*(fireRight?0.755f:0.245f),H*0.455f);
+      smallBtn(cv,"grenade_type","TYPE: "+grenadeType.toUpperCase(Locale.US),W*(fireRight?0.755f:0.245f),H*0.365f);
+      // cover / survival row
+      miniBtn(cv,"cover",inCover!=null?"LEAVE COVER":"COVER",W*0.30f,H*0.875f,inCover!=null);
+      miniBtn(cv,"crouch",crouch?"STAND":"CROUCH",W*0.415f,H*0.875f,crouch);
+      miniBtn(cv,"shield","SHIELD x"+shieldsLeft,W*0.53f,H*0.875f,now<shieldUntil);
+      miniBtn(cv,"decoy","DECOY x"+decoysLeft,W*0.645f,H*0.875f,now<decoyUntil);
+      miniBtn(cv,"ping_marker","PING",W*0.745f,H*0.875f,false);
+      if(streak>=2)text(cv,"STREAK x"+streak,W*0.5f,H*0.115f,3.4f,0xFFFFD740,Paint.Align.CENTER,true);
+      if(fpsOn)text(cv,fpsShown+" FPS",W*0.025f,H*0.035f,2.8f,0xFF69F0AE,Paint.Align.LEFT,true);
+      if(multi&&netPingMs>=0)text(cv,"PING "+netPingMs+"ms",W*0.025f,H*0.07f,2.8f,netPingMs<120?0xFF69F0AE:0xFFFFCC80,Paint.Align.LEFT,true);
+      if(now<uavUntil)text(cv,"UAV ACTIVE",W*0.5f,H*0.155f,3,0xFF00E5FF,Paint.Align.CENTER,true);
+      smallBtn(cv,"chat","CHAT",W*0.5f,H*0.135f);
+      smallBtn(cv,"pause","❚❚",W*0.955f,H*0.16f);
+      // joystick dodge (opposite fire side)
+      float jx=W*(fireRight?0.12f:0.88f),jy=H*0.76f;
+      p.setColor(0x660B1C2A);cv.drawCircle(jx,jy,U*10f,p);
+      p.setStyle(Paint.Style.STROKE);p.setColor(0xFF00B8D4);p.setStrokeWidth(U*0.35f);cv.drawCircle(jx,jy,U*10f,p);p.setStyle(Paint.Style.FILL);
+      p.setColor(0xCC00E5FF);cv.drawCircle(jx+dodgeX*U*6.5f,jy+dodgeY*U*6.5f,U*4.2f,p);
+      text(cv,"DODGE",jx,jy+U*14f,2.4f,0xFFB0BEC5,Paint.Align.CENTER,true);
+      buttons.add(new BtnPx("joystick","",new RectF(jx-U*11,jy-U*11,jx+U*11,jy+U*11),0));
+      // scan floor
+      RectF scan=new RectF(W*0.36f,H*0.925f,W*0.64f,H*0.985f);
+      String scanLabel=scanStart>0?"SCANNING FLOOR...":pendingPickup!=null?"TAP THE PICKUP CRATE!":"SCAN FLOOR FOR PICKUPS";
+      btn(cv,"scan",scanLabel,scan,0xFFFFD740,scanStart>0);
+      if(scanStart>0){p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFFD740);p.setStrokeWidth(U*0.7f);
+        cv.drawLine(W*0.2f,H*0.90f,W*0.8f,H*0.90f,p);p.setStyle(Paint.Style.FILL);}
+      if(pendingPickup!=null){float px=pickupX*W,py=pickupY*H;
+        boolean med=pendingPickup==GameLogic.Pickup.MEDKIT;
+        float ps=med&&playerHp<170?1.45f:1f;
+        panel(cv,new RectF(px-U*7*ps,py-U*5*ps,px+U*7*ps,py+U*5*ps),0xDD3E2723,med?0xFF69F0AE:0xFFFFD740);
+        text(cv,pendingPickup.name(),px,py+U*1.2f,3.4f,0xFFFFD740,Paint.Align.CENTER,true);
+        buttons.add(new BtnPx("pickup","",new RectF(px-U*8,py-U*6,px+U*8,py+U*6),0));}}
+    boolean MagLow(){return weapon().kind!=Weapons.Kind.MELEE&&magAmmo[curWeapon]<=Math.max(2,weapon().mag/5);}
+    void circleBtn(Canvas cv,String action,String label,float cx,float cy,float r,int color,boolean active){
+      buttons.add(new BtnPx(action,label,new RectF(cx-r,cy-r,cx+r,cy+r),color));
+      p.setColor(active?color:0xAA12202E);cv.drawCircle(cx,cy,r,p);
+      p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.55f);p.setColor(color);cv.drawCircle(cx,cy,r,p);p.setStyle(Paint.Style.FILL);
+      text(cv,label,cx,cy+U*1.4f,r/U*0.34f,0xFFFFFFFF,Paint.Align.CENTER,true);}
+    void miniBtn(Canvas cv,String action,String label,float cx,float cy,boolean active){
+      RectF r=new RectF(cx-U*5.4f,cy-U*3.1f,cx+U*5.4f,cy+U*3.1f);
+      btn(cv,action,label,r,active?0xFF69F0AE:0xFF00B8D4,active);}
+    void smallBtn(Canvas cv,String action,String label,float cx,float cy){
+      RectF r=new RectF(cx-U*8.2f,cy-U*3.4f,cx+U*8.2f,cy+U*3.4f);
+      btn(cv,action,label,r,0xFF00B8D4,false);}
+    void drawWheel(Canvas cv){p.setColor(0xC4000000);cv.drawRect(0,0,W,H,p);
+      text(cv,"CHOOSE WEAPON",W/2,H*0.10f,5.5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      for(UiLayout.Btn b:UiLayout.weaponGrid()){
+        int idx=Weapons.indexOf(b.action.substring(7));Weapons.W w=Weapons.ALL.get(idx);
+        RectF r=new RectF(b.x*W,b.y*H,(b.x+b.w)*W,(b.y+b.h)*H);
+        buttons.add(new BtnPx(b.action,b.label,new RectF(r),w.color));
+        panel(cv,r,idx==curWeapon?0xCC0E4D5C:0xB3121E2E,idx==curWeapon?0xFF00E5FF:w.color);
+        text(cv,w.name,r.centerX(),r.centerY()-U*0.4f,2.9f,0xFFFFFFFF,Paint.Align.CENTER,true);
+        text(cv,magAmmo[idx]+" / "+reserveAmmo[idx],r.centerX(),r.centerY()+U*3.2f,2.4f,0xFFB0BEC5,Paint.Align.CENTER,false);}}
+    void drawChat(Canvas cv){String[] msgs={"GG!","Nice shot!","Come on!","Need ammo!","Watch out!","Rematch?"};
+      for(int i=0;i<msgs.length;i++){RectF r=new RectF(W*0.36f,H*(0.20f+i*0.085f),W*0.64f,H*(0.20f+i*0.085f)+U*7f);
+        btn(cv,"quickchat_"+i,msgs[i],r,0xFF00B8D4,false);}}
+    void drawResult(Canvas cv){p.setColor(0xB3000000);cv.drawRect(0,0,W,H,p);
+      boolean won=matchType.equals("dm")?tagsP>tagsO:winsP>winsO;
+      text(cv,won?"VICTORY!":"DEFEAT",W/2,H*0.20f,11,won?0xFFFFD740:0xFFFF5252,Paint.Align.CENTER,true);
+      text(cv,matchType.equals("dm")?"Deathmatch":"Team Elimination",W/2,H*0.27f,3.6f,0xFFB0BEC5,Paint.Align.CENTER,false);
+      panel(cv,new RectF(W*0.18f,H*0.32f,W*0.82f,H*0.72f),0xDD0B1C2A,0xFF00B8D4);
+      text(cv,"SCOREBOARD",W/2,H*0.39f,4.2f,0xFF00E5FF,Paint.Align.CENTER,true);
+      float y=H*0.47f;
+      text(cv,playerName+" (You)",W*0.24f,y,3.6f,0xFFFFFFFF,Paint.Align.LEFT,true);
+      text(cv,"Tags "+tagsP+"  •  Rounds "+winsP,W*0.76f,y,3.6f,0xFF69F0AE,Paint.Align.RIGHT,true);y+=U*7f;
+      if(multi){text(cv,net!=null?net.peerName:"Opponent",W*0.24f,y,3.6f,0xFFFFFFFF,Paint.Align.LEFT,true);
+        text(cv,"Tags "+tagsO+"  •  Rounds "+winsO,W*0.76f,y,3.6f,0xFFFF8A65,Paint.Align.RIGHT,true);y+=U*7f;}
+      else for(Target t:targets){text(cv,t.name+" (Bot)",W*0.24f,y,3.6f,0xFFFFFFFF,Paint.Align.LEFT,true);
+        text(cv,"Tagged you "+(deathsP>0?"":"")+"• HP left "+Math.round(Math.max(0,t.hp)),W*0.76f,y,3.2f,0xFFFF8A65,Paint.Align.RIGHT,false);y+=U*7f;}
+      text(cv,"MVP: "+(tagsP>=tagsO?playerName:(multi&&net!=null?net.peerName:"Bots"))+"  •  Best streak x"+bestStreak,W/2,H*0.695f,3.2f,0xFFFFD740,Paint.Align.CENTER,true);
+      text(cv,statsLine(),W/2,H*0.74f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
+      if(rematchMine&&multi&&!rematchPeer)text(cv,"Waiting for opponent to accept rematch...",W/2,H*0.75f,2.8f,0xFFFFCC80,Paint.Align.CENTER,false);
+      btns(cv,UiLayout.result(),null);}
+
+    // touch
+    public boolean onTouchEvent(MotionEvent e){
+      int act=e.getActionMasked();int idx=e.getActionIndex();int pid=e.getPointerId(idx);
+      float x=e.getX(idx),y=e.getY(idx);
+      if(act==MotionEvent.ACTION_DOWN||act==MotionEvent.ACTION_POINTER_DOWN){
+        // sensitivity slider
+        if(screen==Screen.SETTINGS){float[] tr=UiLayout.SENS_TRACK;
+          RectF track=new RectF(tr[0]*W,tr[1]*H,(tr[0]+tr[2])*W,(tr[1]+tr[3])*H+U*4);
+          if(track.contains(x,y)){pointerRole.put(pid,"sens");setSens(x,track);return true;}}
+        BtnPx hit=null;for(int i=buttons.size()-1;i>=0;i--)if(buttons.get(i).r.contains(x,y)){hit=buttons.get(i);break;}
+        if(screen==Screen.RESULT&&hit!=null&&!hit.action.equals("rematch")&&!hit.action.equals("quit_match"))hit=null;
+        if(paused&&hit!=null&&!(hit.action.equals("resume")||hit.action.equals("restart")||hit.action.equals("quit_match")))hit=null;
+        if(hit!=null){
+          if(hit.action.equals("fire")){pointerRole.put(pid,"fire");fireHeld=true;charge=0;
+            if(!weapon().auto&&weapon().kind!=Weapons.Kind.CHARGE)tryFire();}
+          else if(hit.action.equals("aim")){pointerRole.put(pid,"aim");aimHeld=true;}
+          else if(hit.action.equals("joystick")){pointerRole.put(pid,"joy");updateJoy(x,y);}
+          else{pointerRole.put(pid,"btn");onAction(hit.action);}
+          return true;}
+        pointerRole.put(pid,"aimdrag");pointerLast.put(pid,new float[]{x,y});return true;}
+      if(act==MotionEvent.ACTION_MOVE){
+        for(int i=0;i<e.getPointerCount();i++){int id=e.getPointerId(i);String role=pointerRole.get(id);
+          float px=e.getX(i),py=e.getY(i);
+          if("aimdrag".equals(role)){float[] last=pointerLast.get(id);
+            if(last!=null){crossX=GameLogic.clamp(crossX+(px-last[0])/W*1.6f*sensitivity/(aimHeld?zoom:1f),0.02f,0.98f);
+              crossY=GameLogic.clamp(crossY+(py-last[1])/H*1.6f*sensitivity/(aimHeld?zoom:1f),0.05f,0.95f);}
+            pointerLast.put(id,new float[]{px,py});}
+          else if("joy".equals(role))updateJoy(px,py);
+          else if("sens".equals(role)){float[] tr=UiLayout.SENS_TRACK;
+            setSens(px,new RectF(tr[0]*W,tr[1]*H,(tr[0]+tr[2])*W,(tr[1]+tr[3])*H));}}
+        return true;}
+      if(act==MotionEvent.ACTION_UP||act==MotionEvent.ACTION_POINTER_UP||act==MotionEvent.ACTION_CANCEL){
+        String role=pointerRole.remove(pid);pointerLast.remove(pid);
+        if("fire".equals(role)){fireHeld=false;releaseCharge();spinUp=0;}
+        if("aim".equals(role))aimHeld=false;
+        if("joy".equals(role)){dodgeX*=0.3f;dodgeY*=0.3f;}
+        return true;}
+      return true;}
+    void setSens(float x,RectF track){sensitivity=GameLogic.clamp(0.5f+1.5f*(x-track.left)/track.width(),0.5f,2f);savePrefs();}
+    void updateJoy(float x,float y){float jx=W*(fireRight?0.12f:0.88f),jy=H*0.76f;
+      dodgeX=GameLogic.clamp((x-jx)/(U*8f),-1f,1f);dodgeY=GameLogic.clamp((y-jy)/(U*8f),-1f,1f);}
+  }
+}
