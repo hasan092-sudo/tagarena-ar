@@ -1062,6 +1062,83 @@ public class TestMain{
           new com.google.zxing.common.HybridBinarizer(src))).getText();
       check("qr scan decode roundtrip","TA-PROFILE-TEST-123".equals(decoded));
     }catch(Exception e){check("qr scan decode roundtrip ("+e+")",false);}
+    // ---- v2.6 camera aspect/colour/lens ----
+    check("v26 tint only night",CameraLogic.tintAllowed(true)&&!CameraLogic.tintAllowed(false));
+    check("v26 widest camera preferred over telephoto",
+      CameraLogic.cameraScore(true,82f,false)>CameraLogic.cameraScore(true,28f,false)
+      &&CameraLogic.cameraScore(true,28f,false)<0
+      &&CameraLogic.cameraScore(true,82f,true)<0
+      &&CameraLogic.cameraScore(false,82f,false)<0);
+    check("v26 fov maths",Math.abs(CameraLogic.horizontalFovDeg(7.2f,4.5f)-77.3f)<2f
+      &&CameraLogic.horizontalFovDeg(0,4)==0);
+    int[] pv=CameraLogic.choosePreviewSize(new int[][]{{640,480},{1280,720},{1920,1080},{3840,2160},{720,1280}},20f/9f);
+    check("v26 preview size aspect matched sane",pv[0]>=1280&&pv[0]<=1920&&pv[0]>pv[1]);
+    int[] pv2=CameraLogic.choosePreviewSize(new int[][]{{640,480}},16f/9f);
+    check("v26 preview fallback single",pv2[0]==640&&pv2[1]==480);
+    check("v26 preview empty fallback",CameraLogic.choosePreviewSize(null,2f)[0]==1280);
+    float[] eff=CameraLogic.effectiveBuffer(720,1280,true);
+    check("v26 effective buffer landscape",eff[0]==1280&&eff[1]==720);
+    float[] cs26=CameraLogic.cropScale(2400,1080,pv[0],pv[1]);
+    check("v26 crop no stretch uniform fill",cs26[0]>=1f&&cs26[1]>=1f&&(cs26[0]==1f||cs26[1]==1f));
+    // ---- v2.6 bots kill each other / spectator ----
+    boolean[] alive3={true,true,true};
+    check("v26 pick opponent never self",BotLogic.pickOpponent(0,alive3,0)!=0
+      &&BotLogic.pickOpponent(1,new boolean[]{true,false,false},0)==0
+      &&BotLogic.pickOpponent(0,new boolean[]{true,false},0)==-1);
+    Weapons.W arW26=Weapons.byId("ar");
+    float killT=BotLogic.simulateFirstKillSeconds(3,1,arW26,42L,90f);
+    check("v26 spectator bots kill within 90s ("+killT+")",killT>0&&killT<90f);
+    float killT2=BotLogic.simulateFirstKillSeconds(2,0,Weapons.byId("pistol"),7L,120f);
+    check("v26 spectator easy duel kill ("+killT2+")",killT2>0&&killT2<120f);
+    check("v26 expected kill reasonable",BotLogic.expectedKillSeconds(1,arW26)<60f);
+    check("v26 respawn due",BotLogic.respawnDue(false,1000,1000+BotLogic.RESPAWN_MS)
+      &&!BotLogic.respawnDue(false,1000,2000)&&!BotLogic.respawnDue(true,1000,99999));
+    check("v26 spectator no dead fire",!BotLogic.spectatorShowsFire()
+      &&BotLogic.spectatorActions().length==2);
+    check("v26 next watched wraps alive",BotLogic.nextWatched(0,alive3)==1
+      &&BotLogic.nextWatched(2,alive3)==0
+      &&BotLogic.nextWatched(0,new boolean[]{false,false})==-1);
+    // ---- v2.6 practice shooting kills a bot (hit geometry + damage) ----
+    for(float aspect:new float[]{4f/3f,16f/9f,20f/9f}){
+      float hp=420f;int shots=0;
+      while(hp>0&&shots<200){shots++;
+        int hit=GameLogic.hitTest(0.30f,0.44f,0.30f,0.44f,11f,aspect,1f,0.045f);
+        if(hit>0)hp-=GameLogic.damage(arW26,11f,hit==2);}
+      check("v26 practice AR kills bot aspect "+aspect+" shots "+shots,hp<=0&&shots<=40);}
+    // every weapon can kill a practice bot at centre aim in finite shots
+    boolean allKill=true;
+    for(Weapons.W w:Weapons.ALL){if(w.kind==Weapons.Kind.MELEE)continue;
+      int stk=GameLogic.shotsToKill(w,420f,10f,false);
+      if(stk<=0||stk>400)allKill=false;}
+    check("v26 every gun kills bot finite shots",allKill);
+    // ---- v2.6 mode audit: Friend/Public/SameRoom/Practice/Spectator paths ----
+    MatchLobby ml=new MatchLobby();
+    check("v26 lobby join alone never starts",!ml.canStartOnline()&&!ml.shouldAutoStart());
+    ml.guestJoin();check("v26 lobby joined not ready no start",!ml.canStartOnline());
+    ml.autoStart=true;ml.setGuestReady(true);
+    check("v26 lobby ready autostart",ml.canStartOnline()&&ml.shouldAutoStart()&&ml.start());
+    ml.backToLobby();
+    check("v26 rematch back to lobby ready reset",!ml.guestReady&&ml.guestJoined&&!ml.canStartOnline());
+    ml.guestLeave();check("v26 lobby guest leave",!ml.guestJoined&&!ml.canStartOnline());
+    check("v26 lobby sizes botfill",MatchLobby.clampSize(7)==6
+      &&new MatchLobby().practiceBots()>=1);
+    long now26=System.currentTimeMillis();
+    PublicLobby.Room pr26=PublicLobby.decode(PublicLobby.encode("ABC234","Rahim","dm","h1",now26,true));
+    PublicLobby.Room own=PublicLobby.decode(PublicLobby.encode("XYZ789","Me","dm","hMe",now26,true));
+    java.util.List<PublicLobby.Room> rooms26=new java.util.ArrayList<PublicLobby.Room>();
+    rooms26.add(pr26);rooms26.add(own);
+    check("v26 public select excludes own",PublicLobby.selectRooms(rooms26,now26,"hMe","dm",null).size()==1
+      &&PublicLobby.firstRoom(rooms26,now26,"hMe","dm",null).code.equals("ABC234"));
+    check("v26 public expired excluded",PublicLobby.selectRooms(rooms26,now26+60000,"hMe","dm",null).isEmpty());
+    check("v26 public failed excluded",PublicLobby.firstRoom(rooms26,now26,"hMe","dm",
+      new java.util.HashSet<String>(java.util.Arrays.asList("ABC234")))==null);
+    check("v26 live allowed friend/public not sameroom/practice",
+      LiveRoomLogic.allowedForMode("online",false,false)
+      &&LiveRoomLogic.allowedForMode("online",true,false)
+      &&!LiveRoomLogic.allowedForMode("lan",false,false)
+      &&!LiveRoomLogic.allowedForMode("online",false,true));
+    check("v26 peer timeout",BotLogic.peerTimedOut(1000,1000+BotLogic.PEER_TIMEOUT_MS+1,true)
+      &&!BotLogic.peerTimedOut(1000,5000,true)&&!BotLogic.peerTimedOut(0,999999,true));
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

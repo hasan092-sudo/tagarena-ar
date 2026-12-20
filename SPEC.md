@@ -297,3 +297,16 @@ toggle works in Friend Far/Public lobby (consent flow, ON state clear, streams w
 opponent joins), toast never covers the button, button label/state always readable.
 Regression test: Friend Far lobby -> toggle ON succeeds; Same Room -> honest message.
 Ship v2.5.1 same key, only latest; publish GitHub delete v2.5.0.
+
+## v2.6 fix 2026-12-20 (Shahriar gameplay video v2.5.0 practice/spectator)
+Visible: camera preview stretched/zoomed, pink-red tinted, bed fills screen — aspect
+and colour wrong; bots are duplicated wireframe robots with overlapping name/HP/weapon
+labels; "SPECTATING — bots are fighting" text distorted/overlapping itself; cover still
+wireframe boxes/barrels; HUD clutter; nobody can be killed (spectator FIRE does
+nothing, bots never damage/kill each other, HP stays full, "Missed you" forever).
+Fix: correct camera aspect/FOV/centre-crop with natural colour (tint only in Night
+Mode), solid detailed hologram soldier (single, no duplicate ghost), clean labels,
+realistic cover objects, spectator clearly labelled with FIRE replaced by JOIN FIGHT /
+camera-switch controls (no dead FIRE), bots genuinely damage/kill/respawn each other,
+normal practice shooting hits and kills verified by tests, no distorted/overlapping
+banner text. Ship v2.6.0 same key, only latest; publish, delete previous.

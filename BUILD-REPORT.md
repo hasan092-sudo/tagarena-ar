@@ -1,3 +1,89 @@
+# TagArena AR v2.6.0 — Build Report (2026-12-20)
+
+APK: `TagArenaAR-v2.6.apk` — 15,807,534 bytes (~15.1 MB), package
+`com.shahriar.tagarena`, version 2.6.0 (code 11), min Android 8.0 (API 26),
+target API 34, landscape.
+SHA-256: `3b36bdf30d4bcc6dd84e4b8d8ec33572a898e9851be2adc0f131b9c6d6fb39f7`.
+Same signing certificate as v1.0–v2.5.1 (SHA-256 `b0fa828b…a6e5e`, verified
+identical on v2.5.1/v2.6.0 APKs; v2+v3 schemes verify) — installs over v2.5.1
+keeping data. Keystore/password local only, never uploaded/printed. NOT
+uploaded to GitHub by the builder — parent publishes v2.6.0 and deletes the
+previous release. Old APK/intermediates deleted; only the v2.6 APK is kept.
+
+## Shahriar's v2.5.0 gameplay video — root causes + fixes
+1. **Camera stretched/zoomed, pink-red tint, bed fills screen.** Root causes:
+   (a) the FIRST back camera was opened — on many phones that is a
+   telephoto/macro/depth lens, so the room was zoomed; (b) a fixed 1280x720
+   buffer on a ~20:9 phone mismatched the view aspect; (c) AE compensation /
+   night tint state could leak into day/practice. Fixes: widest sensible back
+   camera chosen by FOV score (telephoto/depth-only avoided), preview size
+   chosen from the HAL list aspect-matched to the view, centre-crop transform
+   from the real buffer size, zoom locked 1.0 + full active-array crop region,
+   auto white balance + fast colour correction + scene mode off, AE
+   compensation forced 0 outside Night Mode, RenderEffect tint cleared on
+   preview start/resume/match start and allowed ONLY when Night Mode is truly
+   effective (`CameraLogic.tintAllowed`).
+2. **Duplicated wireframe robots, overlapping labels.** Root cause: the enemy
+   sprite sheet AND a wireframe body were both drawn, offset. Now ONE solid
+   hologram soldier (sprite with walk/shoot/hit/slowed frames + muzzle flash,
+   or a solid shaded fallback body — never both), and ONE label plate above
+   the head with name+HP, HP bar, weapon in stacked rows.
+3. **Cover wireframe boxes.** Crate diagonal cross removed; solid shaded
+   crate (top/side faces, battens), barrel, pillar, barrier; no labels inside.
+4. **Nobody could be killed.** Root cause: bots only ever shot at the PLAYER;
+   in spectator mode `damagePlayer()` returned early, so bot shots were
+   "Missed you!" or silently swallowed, HP stayed full, spectator FIRE did
+   nothing. Fixes (`BotLogic`): spectator bots genuinely target, damage, kill
+   and respawn EACH OTHER (tracers, muzzle, feed, score progresses, deathmatch
+   respawn 2.5 s, at least 3 bots); spectator FIRE removed and replaced by
+   working **JOIN FIGHT** (become a player in the same match) + **NEXT
+   CAMERA** (watch another living bot, highlighted); spectator HUD decluttered
+   (no gun/HP/ammo/joystick/scan clutter); one SPECTATING banner drawn once.
+   Normal Practice shooting hit/kill regression-tested at 4:3/16:9/20:9 and
+   for every gun (finite shots-to-kill).
+5. **Banner text distorted/double.** Spectating float-text spam removed;
+   banner/feed single-drawn in their zones.
+
+## All-mode audit (Friend Far / Auto Public / Same Room / Practice / Spectator)
+Audited lobby join/ready/host-start, live-room consent/toggle/fallback,
+camera per mode, shooting/hit/kill/death/respawn/rematch, shield/grenade/
+weapon sync, chat/voice, disconnect/reconnect, error/retry, HUD per mode.
+Defects found + fixed:
+- `DEAD` net message was ignored — round could never end if the opponent
+  died by burn/bot. Now marks the opponent tagged out, refills, win check.
+- Online bot-fill bots never respawned in Elimination (stayed dead forever).
+  Multiplayer bots now respawn; Practice Elimination keeps its win condition.
+- READY tapped before connecting was reset on connect. It now survives and
+  is re-sent on connect.
+- Public join failure left the player stuck in the lobby. It now returns to
+  Auto Public search (failed room excluded) with retry.
+- No peer-silence detection: 20 s without any peer message now warns
+  "Connection lost — reconnecting" once (relay reconnects automatically).
+- Spectator camera/colour/HUD fixes above apply to every mode's camera.
+Regression tests per mode path: lobby join/ready/auto-start/rematch/leave,
+public select/own-excluded/expired/failed-excluded, live-room allowed modes
+(Friend/Public yes, Same Room/Practice no), peer timeout, bot-vs-bot kill
+simulation, practice kill geometry.
+
+## Tests / skills
+- **4,788 JVM checks pass, 0 fail** (was 4,758; +30 v2.6 camera/bot/spectator/
+  mode-audit checks). No-dead-options audit: 189 actions, none missing.
+- Skills (named proof): `gamedev-camera-systems` (aspect/FOV/centre-crop),
+  `gamedev-game-ai` (bot target selection), `gamedev-fps-shooter` (hit/kill
+  verification), `gamedev-game-ui-ux` + `ui-ux-pro-max` +
+  `ui_design_impeccable` + `mobile-design-android` (spectator HUD, label
+  plate), `gamedev-game-visuals` (solid soldier/cover shading),
+  `android-emulator-testing`, `android_app_release_acceptance_gate`
+  (phone-only paths labelled untested). No download needed.
+- UNTESTED on real phones: camera aspect/colour/FOV on his iQOO Neo10 in
+  Practice/Spectator/Friend/Public/Same Room, bot-vs-bot spectator fight +
+  JOIN FIGHT/NEXT CAMERA feel, enemy/cover look, Friend Far + Auto Public
+  end-to-end with a second phone (lobby/ready/start, live-room stream,
+  shield/grenade/weapon sync, chat/voice, disconnect/reconnect, rematch),
+  Same Room LAN person detection, update v2.5.1→v2.6.0 data preservation.
+  JVM tests prove logic only; nothing claimed fixed until Shahriar confirms.
+
+---
 # TagArena AR v2.5.1 — Build Report (2026-12-20)
 
 APK: `TagArenaAR-v2.5.1.apk` — 15,803,438 bytes (~15.1 MB), package

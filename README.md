@@ -16,6 +16,18 @@ direct connection. Nothing is stored on a server.
 - **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
   no-internet state with retry instead of hanging.
 
+## What's new in v2.6.0 — camera, bots and spectator fixed
+- **Real room, natural colour:** widest back camera chosen (no telephoto zoom),
+  preview aspect matched to your screen, no stretch, tint only in Night Mode.
+- **One solid hologram soldier** with one clean name/HP/weapon label; solid
+  shaded crate/barrel/pillar/barrier cover.
+- **Bots really fight:** in Spectator mode bots damage, kill and respawn each
+  other; **JOIN FIGHT** jumps in as a player, **NEXT CAMERA** watches another
+  bot. No dead FIRE button. Practice shooting hits and kills verified by tests.
+- **All modes audited** (Friend Far, Auto Public, Same Room, Practice,
+  Spectator): opponent-death, bot respawn, ready-before-connect, public-join
+  retry and connection-lost warning fixed.
+
 ## What's new in v2.5.1 — Live Room camera toggle fix
 - **Fixed:** in the Friend Far / Public lobby, tapping **LIVE ROOM CAMERA** before
   your friend joins now turns it **ON** (label shows "ON — waiting for friend")

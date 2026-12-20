@@ -10,7 +10,7 @@ rm -rf build && mkdir -p build/classes build/dex build/res
 echo "== unit tests =="
 javac -encoding UTF-8 -cp libs/zxing-core.jar -d build/test-classes src/com/shahriar/tagarena/Weapons.java src/com/shahriar/tagarena/GameLogic.java \
   src/com/shahriar/tagarena/UiLayout.java src/com/shahriar/tagarena/HudLayout.java \
-  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java src/com/shahriar/tagarena/SocialSync.java src/com/shahriar/tagarena/QrCode.java src/com/shahriar/tagarena/MatchLobby.java src/com/shahriar/tagarena/CameraLogic.java src/com/shahriar/tagarena/LiveRoomLogic.java src/com/shahriar/tagarena/BatteryLogic.java src/com/shahriar/tagarena/SurroundLogic.java src/com/shahriar/tagarena/ViewpointLogic.java src/com/shahriar/tagarena/VisibleLogic.java src/com/shahriar/tagarena/AnimLogic.java src/com/shahriar/tagarena/WeaponRealism.java tests/TestMain.java
+  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java src/com/shahriar/tagarena/SocialSync.java src/com/shahriar/tagarena/QrCode.java src/com/shahriar/tagarena/MatchLobby.java src/com/shahriar/tagarena/CameraLogic.java src/com/shahriar/tagarena/LiveRoomLogic.java src/com/shahriar/tagarena/BatteryLogic.java src/com/shahriar/tagarena/SurroundLogic.java src/com/shahriar/tagarena/ViewpointLogic.java src/com/shahriar/tagarena/VisibleLogic.java src/com/shahriar/tagarena/AnimLogic.java src/com/shahriar/tagarena/WeaponRealism.java src/com/shahriar/tagarena/BotLogic.java tests/TestMain.java
 java -cp build/test-classes:libs/zxing-core.jar com.shahriar.tagarena.TestMain | tee build/test-output.txt
 echo "== no-dead-options: every UiLayout action handled in MainActivity =="
 python3 - <<'PY'
@@ -20,7 +20,7 @@ main=pathlib.Path("src/com/shahriar/tagarena/MainActivity.java").read_text()
 actions=set(re.findall(r'new Btn\("([a-z_]+)"',ui))
 missing=[a for a in sorted(actions) if f'"{a}"' not in main and not a.startswith("weapon_") and not a.startswith("public_join_") and not a.startswith("hudctl_") and not a.startswith("picker_") and not a.startswith("friend_invite_") and not a.startswith("friend_remove_") and not a.startswith("friend_chat_") and not a.startswith("chat_open_")]
 # weapon_* handled via startsWith; in-game actions:
-ingame=["live_room","cam_off","walk_toggle","walk_recentre","walk_sens","set_walk","set_walk_sens","emote","voice","qr_scan","spectate","killcam","dual_cam","quality","lobby_botfill","lobby_autostart","lobby_ready","lobby_start","more","camera_retry","fire","aim","reload","switch","wheel","grenade","grenade_type","scan","pickup","chat","pause","joystick","cover","crouch","shield","decoy","ping_marker","auto_public","public_refresh","public_host_now","hud_editor","hud_done","night","night_toggle","set_night_mode","set_night_red","set_torch","hud_reset","hud_left","dm_time","help_page","profile","friends","update_check","chat_list","chat_back","back_profile","profile_qr","qr_share","chat_invite","chat_remove","update_now","update_install","name_enter","name_skip","profile_name","profile_avatar_icon","profile_avatar_color","profile_share","profile_copy","profile_import","friend_add","friend_share_mine","set_sensitivity","picker_close","picker_minus","picker_plus"]
+ingame=["live_room","cam_off","walk_toggle","walk_recentre","walk_sens","set_walk","set_walk_sens","join_fight","spectate_next","emote","voice","qr_scan","spectate","killcam","dual_cam","quality","lobby_botfill","lobby_autostart","lobby_ready","lobby_start","more","camera_retry","fire","aim","reload","switch","wheel","grenade","grenade_type","scan","pickup","chat","pause","joystick","cover","crouch","shield","decoy","ping_marker","auto_public","public_refresh","public_host_now","hud_editor","hud_done","night","night_toggle","set_night_mode","set_night_red","set_torch","hud_reset","hud_left","dm_time","help_page","profile","friends","update_check","chat_list","chat_back","back_profile","profile_qr","qr_share","chat_invite","chat_remove","update_now","update_install","name_enter","name_skip","profile_name","profile_avatar_icon","profile_avatar_color","profile_share","profile_copy","profile_import","friend_add","friend_share_mine","set_sensitivity","picker_close","picker_minus","picker_plus"]
 missing+= [a for a in ingame if f'"{a}"' not in main]
 print("actions checked:",len(actions)+len(ingame),"missing:",missing)
 sys.exit(1 if missing else 0)
@@ -33,7 +33,7 @@ javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR:build/webrtc/classes.jar:li
 $BT/d8 --min-api 26 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class build/webrtc/classes.jar libs/zxing-core.jar
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml -A assets build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 10 --version-name 2.5.1
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 11 --version-name 2.6.0
 cd build/dex && zip -q ../unsigned.apk classes*.dex && cd ../..
 mkdir -p build/lib/arm64-v8a build/lib/armeabi-v7a
 cp build/webrtc/jni/arm64-v8a/*.so build/lib/arm64-v8a/
@@ -49,8 +49,8 @@ if [ ! -f tagarena.keystore ]; then
 fi
 PASS=$(cat .keystore-pass)
 $BT/apksigner sign --ks tagarena.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out TagArenaAR-v2.5.1.apk build/aligned.apk
-$BT/apksigner verify --verbose TagArenaAR-v2.5.1.apk | head -5
+  --out TagArenaAR-v2.6.apk build/aligned.apk
+$BT/apksigner verify --verbose TagArenaAR-v2.6.apk | head -5
 cp build/test-output.txt test-output.txt
 rm -rf build
-ls -lh TagArenaAR-v2.5.1.apk
+ls -lh TagArenaAR-v2.6.apk

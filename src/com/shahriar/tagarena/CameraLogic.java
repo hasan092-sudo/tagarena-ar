@@ -41,6 +41,49 @@ public final class CameraLogic {
     float viewAspect=viewW/viewH,bufAspect=bufW/bufH;
     if(bufAspect>viewAspect)return new float[]{bufAspect/viewAspect,1f};
     return new float[]{1f,viewAspect/bufAspect};}
+  /** v2.6: the colour tint may ONLY appear when Night Mode is truly effective.
+   *  Day/practice/spectator always show natural colour. */
+  public static boolean tintAllowed(boolean nightEffective){return nightEffective;}
+  /** Horizontal FOV (degrees) from sensor width + focal length. 0 if unknown. */
+  public static float horizontalFovDeg(float sensorWidthMm,float focalMm){
+    if(sensorWidthMm<=0||focalMm<=0)return 0f;
+    return (float)Math.toDegrees(2*Math.atan(sensorWidthMm/(2.0*focalMm)));}
+  /** v2.6 root cause of the zoomed bed filling the screen: the first back
+   *  camera on many phones is a telephoto/macro/depth lens. Prefer the widest
+   *  sensible back camera (main/ultrawide) so the real room is visible.
+   *  Score: FOV in [55,115] rewarded, wider better up to ~100, unknown = low. */
+  public static float cameraScore(boolean backFacing,float fovDeg,boolean depthOnly){
+    if(!backFacing||depthOnly)return -1000f;
+    if(fovDeg<=0)return 10f;              // unknown FOV: usable, not preferred
+    if(fovDeg<45f)return fovDeg-60f;      // telephoto/macro: strongly avoided
+    if(fovDeg>125f)return 60f-(fovDeg-125f); // extreme fisheye: usable, distorted
+    return 50f+Math.min(50f,fovDeg-45f); // main wide / ultrawide preferred
+  }
+  /** Choose a preview size: aspect closest to the view (landscape), width in a
+   *  sane band (prefer >=1280, avoid huge buffers that cost battery/FPS).
+   *  sizes are {w,h} pairs as the HAL reports them (usually landscape). */
+  public static int[] choosePreviewSize(int[][] sizes,float viewAspect){
+    if(sizes==null||sizes.length==0)return new int[]{1280,720};
+    float va=viewAspect>0?viewAspect:16f/9f;
+    int[] best=null;float bestScore=1e9f;
+    for(int[] s:sizes){
+      if(s==null||s.length<2||s[0]<=0||s[1]<=0)continue;
+      int w=Math.max(s[0],s[1]),h=Math.min(s[0],s[1]); // landscape-normalised
+      float aspect=w/(float)h;
+      float score=Math.abs(aspect-va)*10f;
+      if(w<960)score+=3f;                 // too soft
+      if(w>1920)score+=(w-1920)/600f;     // too heavy
+      if(w>=1280&&w<=1920)score-=0.5f;    // sweet spot
+      if(score<bestScore){bestScore=score;best=new int[]{w,h};}
+    }
+    return best==null?new int[]{1280,720}:best;}
+  /** Effective buffer aspect after sensor rotation is applied by the HAL.
+   *  Buffer is requested landscape; if the view is landscape too, no swap. */
+  public static float[] effectiveBuffer(int bufW,int bufH,boolean viewLandscape){
+    if(bufW<=0||bufH<=0)return new float[]{1280f,720f};
+    boolean bufLandscape=bufW>=bufH;
+    if(bufLandscape==viewLandscape)return new float[]{bufW,bufH};
+    return new float[]{bufH,bufW};}
   /** Feed: one queue, consecutive duplicates never stack. */
   public static boolean feedAccept(String last,String next,long lastAt,long now){
     if(next==null||next.length()==0)return false;
