@@ -288,3 +288,12 @@ duel-reset/victory worked. Problems he reported + visible in frames:
   roadmap, add every genuinely feasible beneficial feature (e.g. voice chat toggle on
   the WebRTC link, in-game QR scan, spectator, killcam, emotes) with no dead options;
   anything not feasible labelled roadmap honestly in report, never a dead button.
+
+## v2.5.1 fix 2026-12-20 (Shahriar screenshot, Friend Lobby ONLINE)
+LIVE ROOM CAMERA: OFF button in Friend Far lobby: repeated taps only show toast
+"Live room is for Friend Far / Public — Same Room already shows the real p..." even
+though he IS in Friend Far online lobby. Root-cause the mode flag/guard, fix so the
+toggle works in Friend Far/Public lobby (consent flow, ON state clear, streams when
+opponent joins), toast never covers the button, button label/state always readable.
+Regression test: Friend Far lobby -> toggle ON succeeds; Same Room -> honest message.
+Ship v2.5.1 same key, only latest; publish GitHub delete v2.5.0.

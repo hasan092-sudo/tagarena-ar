@@ -208,26 +208,29 @@ public final class UiLayout {
   public static List<Btn> lobby(boolean host,boolean practice){
     List<Btn> out=new ArrayList<Btn>();
     out.add(new Btn("cancel_net","LEAVE",.03f,.03f,.15f,.065f));
+    // v2.5.1: right column re-spaced so explanation/note text never sits on a
+    // button (screenshot: note text crossed LIVE ROOM CAMERA) and bottom rows
+    // finish well inside the screen at ~20:9.
     if(host||practice){
       for(int i=0;i<MatchLobby.SIZES.length;i++)
         out.add(new Btn("lobby_size_"+MatchLobby.SIZES[i],MatchLobby.SIZES[i]+" PLAYERS",
-          .545f+i*.112f,.335f,.105f,.07f));
-      out.add(new Btn("mode_elim","ELIMINATION",.545f,.425f,.21f,.065f));
-      out.add(new Btn("mode_dm","DEATHMATCH",.765f,.425f,.21f,.065f));
-      out.add(new Btn("dm_time","MATCH TIME",.545f,.505f,.21f,.06f));
+          .545f+i*.112f,.305f,.105f,.065f));
+      out.add(new Btn("mode_elim","ELIMINATION",.545f,.385f,.21f,.06f));
+      out.add(new Btn("mode_dm","DEATHMATCH",.765f,.385f,.21f,.06f));
+      out.add(new Btn("dm_time","MATCH TIME",.545f,.46f,.21f,.055f));
       if(!practice){
-        out.add(new Btn("lobby_botfill","BOT FILL",.765f,.505f,.21f,.06f));
-        out.add(new Btn("lobby_autostart","AUTO-START",.545f,.58f,.21f,.06f));
-        out.add(new Btn("share_invite","INVITE / SHARE CODE",.765f,.58f,.21f,.06f));
+        out.add(new Btn("lobby_botfill","BOT FILL",.765f,.46f,.21f,.055f));
+        out.add(new Btn("lobby_autostart","AUTO-START",.545f,.53f,.21f,.055f));
+        out.add(new Btn("share_invite","INVITE / SHARE CODE",.765f,.53f,.21f,.055f));
       }
-      if(!practice)out.add(new Btn("live_room","LIVE ROOM CAMERA",.545f,.655f,.43f,.06f));
-      out.add(new Btn("lobby_start",practice?"START MATCH":"START MATCH (HOST)",.545f,.735f,.43f,.095f));
+      if(!practice)out.add(new Btn("live_room","LIVE ROOM CAMERA",.545f,.60f,.43f,.06f));
+      out.add(new Btn("lobby_start",practice?"START MATCH":"START MATCH (HOST)",.545f,.675f,.43f,.085f));
     }else{
-      out.add(new Btn("lobby_ready","I AM READY",.545f,.50f,.43f,.09f));
-      out.add(new Btn("share_invite","SHARE ROOM CODE",.545f,.615f,.43f,.07f));
-      out.add(new Btn("live_room","LIVE ROOM CAMERA",.545f,.705f,.43f,.06f));
+      out.add(new Btn("lobby_ready","I AM READY",.545f,.46f,.43f,.085f));
+      out.add(new Btn("share_invite","SHARE ROOM CODE",.545f,.56f,.43f,.065f));
+      out.add(new Btn("live_room","LIVE ROOM CAMERA",.545f,.64f,.43f,.06f));
     }
-    if(!practice)out.add(new Btn("paste_reply","PASTE REPLY CODE",.545f,.845f,.43f,.06f));
+    if(!practice)out.add(new Btn("paste_reply","PASTE REPLY CODE",.545f,.775f,.43f,.055f));
     return out;}
   /** v2.4 HUD zones {x,y,w,h} normalized: score, banner, feed, hp, ammo.
       Feed/banner/timer/scoreboard must never overlap each other or controls. */
@@ -239,6 +242,9 @@ public final class UiLayout {
       {.025f,.215f,.24f,.033f},  // HP bar
       {.700f,.900f,.185f,.078f}};// ammo panel
   }
+  /** v2.5.1 in-app toast banner zone: top-centre, clear of every lobby button
+   *  (the Android toast covered LIVE ROOM CAMERA / START in the screenshot). */
+  public static float[] toastZone(){return new float[]{.24f,.012f,.52f,.14f};}
   public static boolean rectsDisjoint(float[] a,float[] b){
     return a[0]+a[2]<=b[0]+0.001f||b[0]+b[2]<=a[0]+0.001f
         ||a[1]+a[3]<=b[1]+0.001f||b[1]+b[3]<=a[1]+0.001f;}

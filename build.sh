@@ -33,7 +33,7 @@ javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR:build/webrtc/classes.jar:li
 $BT/d8 --min-api 26 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class build/webrtc/classes.jar libs/zxing-core.jar
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml -A assets build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 9 --version-name 2.5.0
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 10 --version-name 2.5.1
 cd build/dex && zip -q ../unsigned.apk classes*.dex && cd ../..
 mkdir -p build/lib/arm64-v8a build/lib/armeabi-v7a
 cp build/webrtc/jni/arm64-v8a/*.so build/lib/arm64-v8a/
@@ -49,8 +49,8 @@ if [ ! -f tagarena.keystore ]; then
 fi
 PASS=$(cat .keystore-pass)
 $BT/apksigner sign --ks tagarena.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out TagArenaAR-v2.5.apk build/aligned.apk
-$BT/apksigner verify --verbose TagArenaAR-v2.5.apk | head -5
+  --out TagArenaAR-v2.5.1.apk build/aligned.apk
+$BT/apksigner verify --verbose TagArenaAR-v2.5.1.apk | head -5
 cp build/test-output.txt test-output.txt
 rm -rf build
-ls -lh TagArenaAR-v2.5.apk
+ls -lh TagArenaAR-v2.5.1.apk

@@ -16,6 +16,15 @@ direct connection. Nothing is stored on a server.
 - **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
   no-internet state with retry instead of hanging.
 
+## What's new in v2.5.1 — Live Room camera toggle fix
+- **Fixed:** in the Friend Far / Public lobby, tapping **LIVE ROOM CAMERA** before
+  your friend joins now turns it **ON** (label shows "ON — waiting for friend")
+  instead of wrongly showing the Same Room message. Consent is sent when your
+  friend connects, and streaming starts only when both of you have it ON.
+  Same Room and Practice keep the honest explanation.
+- Toast messages now appear in a top banner that never covers lobby buttons;
+  lobby rows re-spaced so note text never sits on a button.
+
 ## What's new in v2.5.0 — WALK-AROUND viewpoint, everything visible, realistic reloads
 - **Everything visible:** shield bubble with HP around the player, grenade arcs/bounce
   seen by both players, opponent's held weapon + name, weapon switch, reload, muzzle

@@ -13,8 +13,37 @@ public final class LiveRoomLogic {
   /** Stream may run only in a joined lobby/match, both consented, camera on. */
   public boolean canStream(boolean inLobbyOrMatch){
     return inLobbyOrMatch&&myConsent&&peerConsent&&cameraOn;}
-  public void setMyConsent(boolean c){myConsent=c;if(!c){state=State.OFF;}}
-  public void setPeerConsent(boolean c){peerConsent=c;if(!c&&state==State.LIVE)state=State.WAITING_CONSENT;}
+  /** v2.5.1: permission is a property of the SELECTED MODE, never of whether the
+   *  peer has connected yet. The old guard used the connected flag, so a Friend Far
+   *  host waiting in the lobby was wrongly told he was in Same Room. */
+  public static boolean allowedForMode(String connectKind,boolean publicMode,boolean practice){
+    if(practice||"lan".equals(connectKind))return false;
+    return publicMode||"online".equals(connectKind)||"manual".equals(connectKind);}
+  /** Every lobby entry path, named for regression tests. */
+  public static boolean allowedForEntry(String entry){
+    if(entry==null)return false;
+    return entry.equals("host_friend")||entry.equals("join_friend")
+      ||entry.equals("invite_friend")||entry.equals("public_host")
+      ||entry.equals("public_join")||entry.equals("manual_host")
+      ||entry.equals("manual_join")||entry.equals("rematch_online")
+      ||entry.equals("rematch_manual")||entry.equals("rematch_public");}
+  public void setMyConsent(boolean c){myConsent=c;
+    if(!c)state=State.OFF;
+    else if(!peerConsent)state=State.WAITING_CONSENT;}
+  /** One tap toggles consent; a FAILED stream retries instead of toggling off. */
+  public boolean toggleConsent(){
+    if(myConsent&&state==State.FAILED){cameraOnAgain();state=peerConsent?State.CONNECTING:State.WAITING_CONSENT;return true;}
+    cameraOnAgain();setMyConsent(!myConsent);return myConsent;}
+  public String buttonLabel(boolean peerJoined){
+    if(state==State.LIVE)return "LIVE ROOM CAMERA: LIVE \u2713";
+    if(state==State.FAILED&&myConsent)return "LIVE ROOM CAMERA: FAILED \u2014 TAP RETRY";
+    if(myConsent&&peerConsent)return "LIVE ROOM CAMERA: CONNECTING...";
+    if(myConsent)return peerJoined?"LIVE ROOM CAMERA: ON \u2014 waiting for friend consent"
+                                   :"LIVE ROOM CAMERA: ON \u2014 waiting for friend";
+    return "LIVE ROOM CAMERA: OFF";}
+  public void setPeerConsent(boolean c){peerConsent=c;
+    if(!c&&(state==State.LIVE||state==State.CONNECTING))
+      state=myConsent?State.WAITING_CONSENT:State.OFF;}
   public void cameraOff(){cameraOn=false;myConsent=false;state=State.OFF;}
   public void cameraOnAgain(){cameraOn=true;}
   public void connecting(){state=State.CONNECTING;failReason="";}

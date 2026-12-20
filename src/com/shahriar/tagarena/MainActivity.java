@@ -36,6 +36,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   static final String[] PERK_NAMES={"Fast Reload","Extra Armour","Silent Step","Swift Dodge","Medic"};
   static final int[] ACCENTS={0xFF00E5FF,0xFFFF5252,0xFFFFD740,0xFF69F0AE,0xFFCE93D8,0xFFFF9800};
   int fpsCount=0,fpsShown=0;long fpsAt=0;
+  String bannerText="";long bannerUntil=0; // v2.5.1 in-app toast (top zone, UiLayout.toastZone)
   // cover / streaks / extras
   static class Cover{float x,y,depth;String name;Cover(float x,float y,float d,String n){this.x=x;this.y=y;depth=d;name=n;}}
   List<Cover> covers=new ArrayList<Cover>(); Cover inCover=null;
@@ -211,7 +212,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     {"AUTO PUBLIC — PLAY NOW","অটো পাবলিক — এখনই খেলো"},{"SCAN FLOOR","মেঝে স্ক্যান"},{"SCAN FLOOR — AMMO","মেঝে স্ক্যান — গুলি"},
     {"HUD LAYOUT EDITOR — DRAG BUTTONS","HUD সাজাও — বাটন টানো"},{"HUD LAYOUT EDITOR","HUD সাজাও"},{"NIGHT","রাত"},{"NIGHT VISION","নাইট ভিশন"}};
     for(String[] e:m)if(e[0].equals(en))return e[1];return en;}
-  void toast(final String s){ui.post(new Runnable(){public void run(){Toast.makeText(MainActivity.this,s,Toast.LENGTH_LONG).show();}});}
+  void toast(final String s){ui.post(new Runnable(){public void run(){
+    bannerText=s;bannerUntil=System.currentTimeMillis()+2600+Math.min(2400,s.length()*22);
+    if(view!=null)view.invalidate();}});}
   void savePrefs(){prefs.edit().putString("name",playerName).putFloat("sens",sensitivity).putBoolean("fireRight",fireRight)
     .putBoolean("sound",soundOn).putBoolean("vib",vibrateOn).putBoolean("shake",shakeOn).putBoolean("gyro",gyroOn)
     .putBoolean("person",personDetect).putInt("primary",primaryIdx).putInt("secondary",secondaryIdx)
@@ -281,7 +284,8 @@ public class MainActivity extends Activity implements SensorEventListener {
   void stopEffects(String reason){fx.stopAll(reason);fireHeld=false;aimHeld=false;charge=0;spinUp=0;
     try{if(vib!=null)vib.cancel();}catch(Exception e){}}
   void goMenu(String reason){spectating=false;killcamOpen=false;stopLiveRoom(true);connecting=false;matchGeneration++;stopEffects(reason);paused=false;inMatch=false;wheelOpen=false;chatOpen=false;
-    if(net!=null){net.close();net=null;}publicMode=false;publicHosting=false;screen=Screen.MENU;}
+    if(net!=null){net.close();net=null;}publicMode=false;publicHosting=false;
+    multi=false;lobbyPractice=false;screen=Screen.MENU;}
 
   // ---------- Camera2 preview + person-detect analysis ----------
   void requestCamera(){cameraDenied=false;cameraError="";
@@ -458,14 +462,19 @@ public class MainActivity extends Activity implements SensorEventListener {
   void resetAmmo(){for(int i=0;i<Weapons.ALL.size();i++){magAmmo[i]=Weapons.ALL.get(i).mag;reserveAmmo[i]=Weapons.ALL.get(i).reserve;}}
   // ---------- v2.4 lobby ----------
   void enterLobby(boolean practice){
-    lobbyPractice=practice;inMatch=false;paused=false;moreOpen=false;
+    lobbyPractice=practice;if(practice){publicMode=false;publicHosting=false;}
+    inMatch=false;paused=false;moreOpen=false;
     lobby.backToLobby();myReady=false;
     if(practice){lobby.guestJoined=false;lobby.guestReady=false;}
     screen=Screen.LOBBY;requestCamera();maybeStartCamera();
     if(!practice)sendLobby();}
   void sendLobby(){if(multi||net!=null){if(net!=null&&net.isConnected())
     net.send(lobby.encode(matchType,dmTimeIdx));}}
-  boolean liveRoomAllowed(){return multi&&!connectKind.equals("lan");}
+  // v2.5.1 root-cause fix: allowed by SELECTED MODE (Friend Far/Public/manual),
+  // not by multi (peer-connected). A host waiting for his friend can turn it ON;
+  // consent is re-sent on connect, streaming starts when both have consented.
+  boolean liveRoomAllowed(){
+    return LiveRoomLogic.allowedForMode(connectKind,publicMode,lobbyPractice);}
   BatteryLogic.Picker qualityPicker(){
     return BatteryLogic.Picker.values()[Math.max(0,Math.min(3,qualityIdx2))];}
   void startBatteryLoop(){
@@ -1074,6 +1083,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(screen!=Screen.GAME&&screen!=Screen.RESULT)screen=Screen.LOBBY;
       requestCamera();maybeStartCamera();
       liveRoom.peerConsent=false;
+      if(!liveRoomAllowed()){liveRoom.myConsent=false;liveRoom.state=LiveRoomLogic.State.OFF;}
       if(net!=null){net.send(lobby.encode(matchType,dmTimeIdx));
         net.send("CAMCONSENT|"+(liveRoom.myConsent?1:0));
         net.send("PROFILEUP|"+SocialSync.encodeProfileUpdate(myProfile()));}
@@ -1096,7 +1106,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       int[] r=lobby.applyRemote(m,typeOut);
       if(r!=null){matchType=typeOut[0];dmTimeIdx=r[1];
         if(screen!=Screen.GAME&&screen!=Screen.RESULT)screen=Screen.LOBBY;}}
-    else if(p[0].equals("CAMCONSENT")){boolean c=p.length>1&&p[1].equals("1");
+    else if(p[0].equals("CAMCONSENT")){boolean c=p.length>1&&p[1].equals("1")&&liveRoomAllowed();
       liveRoom.setPeerConsent(c);
       addFeed(peerDisplay()+(c?" allowed live room camera":" turned live room camera OFF"));
       if(c)maybeStartLiveRoom();else if(videoCall!=null)stopLiveRoom(false);}
@@ -1258,6 +1268,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   }
   void hostRoom(){
     if(connecting){toast("Already connecting — wait or cancel first.");return;}
+    lobbyPractice=false;if(!connectKind.equals("online")){publicMode=false;publicHosting=false;}
     if(connectKind.equals("online")&&!onlineGuard("ONLINE FAR")){screen=Screen.CONNECT;return;}
     connecting=true;
     ensureNet();amHost=true;roomCode=GameLogic.roomCode(rnd);net.roomCode=roomCode;netIsManual=connectKind.equals("manual");
@@ -1281,6 +1292,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       }}catch(Exception e){ui.post(new Runnable(){public void run(){netStatus="Failed: "+e.getMessage()+" — retry or use manual invite.";}});}}}).start();}
   void joinRoom(final String code){
     if(connecting){toast("Already connecting — wait or cancel first.");return;}
+    lobbyPractice=false;if(!connectKind.equals("online")){publicMode=false;publicHosting=false;}
     if(connectKind.equals("online")&&!onlineGuard("ONLINE FAR")){screen=Screen.CONNECT;return;}
     connecting=true;
     ensureNet();amHost=false;roomCode=code.trim().toUpperCase(Locale.US);net.roomCode=roomCode;netIsManual=false;
@@ -1300,7 +1312,8 @@ public class MainActivity extends Activity implements SensorEventListener {
   void manualJoin(final String invite){
     String[] inv=GameLogic.inviteDecode(invite);
     if(inv==null){toast("That invite code is not valid. Copy the full TAGARENA-... code.");return;}
-    ensureNet();amHost=false;roomCode=inv[1];net.roomCode=roomCode;netIsManual=true;connectKind="manual";
+    ensureNet();amHost=false;lobbyPractice=false;publicMode=false;publicHosting=false;
+    roomCode=inv[1];net.roomCode=roomCode;netIsManual=true;connectKind="manual";
     screen=Screen.LOBBY;netStatus="Creating your reply code...";
     new Thread(new Runnable(){public void run(){try{net.open();net.peerName=inv.length>4?inv[4]:"Opponent";
       String[] pub=net.discoverPublic();
@@ -1760,8 +1773,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("hud_size_up")){HudLayout.Control c=hudLayout.get(hudSelected);if(c!=null)hudLayout.setScale(hudSelected,c.scale+0.1f);savePrefs();}
     else if(a.equals("hud_opacity_down")){HudLayout.Control c=hudLayout.get(hudSelected);if(c!=null)hudLayout.setOpacity(hudSelected,c.opacity-0.1f);savePrefs();}
     else if(a.equals("hud_opacity_up")){HudLayout.Control c=hudLayout.get(hudSelected);if(c!=null)hudLayout.setOpacity(hudSelected,c.opacity+0.1f);savePrefs();}
-    else if(a.equals("sameroom")){connectKind="lan";screen=Screen.CONNECT;}
-    else if(a.equals("online")){connectKind="online";screen=Screen.CONNECT;}
+    else if(a.equals("sameroom")){connectKind="lan";publicMode=false;publicHosting=false;screen=Screen.CONNECT;}
+    else if(a.equals("online")){connectKind="online";publicMode=false;publicHosting=false;screen=Screen.CONNECT;}
     else if(a.equals("loadout"))screen=Screen.LOADOUT;
     else if(a.equals("settings"))screen=Screen.SETTINGS;
     else if(a.equals("help"))screen=Screen.HELP;
@@ -1776,7 +1789,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("join")){if(connectKind.equals("manual"))inputDialog("Paste host invite code","TAGARENA-...",null,new java.util.function.Consumer<String>(){public void accept(String s){manualJoin(s);}});
       else inputDialog("Enter room code","6-letter code from host",null,new java.util.function.Consumer<String>(){public void accept(String s){
         if(GameLogic.validRoomCode(s))joinRoom(s);else toast("Room code must be 6 characters (letters/numbers, no O/0/I/1).");}});}
-    else if(a.equals("manual")){connectKind="manual";screen=Screen.CONNECT;
+    else if(a.equals("manual")){connectKind="manual";publicMode=false;publicHosting=false;screen=Screen.CONNECT;
       toast("Manual mode: host shares invite code, friend pastes it and sends reply code back. No server at all.");}
     else if(a.equals("share_invite")){
       if(netIsManual&&!amHost&&manualReply.length()>0)shareText("TagArena AR reply code:\n"+manualReply);
@@ -1837,12 +1850,16 @@ public class MainActivity extends Activity implements SensorEventListener {
     else if(a.equals("lobby_start"))hostStartMatch();
     else if(a.equals("more")){moreOpen=!moreOpen;}
     else if(a.equals("live_room")){
-      if(!liveRoomAllowed()){toast("Live room is for Friend Far / Public — Same Room already shows the real person.");return;}
-      boolean on=!liveRoom.myConsent;
-      liveRoom.cameraOnAgain();liveRoom.setMyConsent(on);
+      if(!liveRoomAllowed()){toast(lobbyPractice
+        ?"Live room is for Friend Far / Public — Practice bots stand in your real room."
+        :"Live room is for Friend Far / Public — Same Room already shows the real person.");return;}
+      boolean retry=liveRoom.myConsent&&liveRoom.state==LiveRoomLogic.State.FAILED;
+      boolean on=liveRoom.toggleConsent();
       if(net!=null&&net.isConnected())net.send("CAMCONSENT|"+(on?1:0));
-      if(on){toast(liveRoom.peerConsent?"Starting live room video..."
-        :"Live room ON — waiting for "+peerDisplay()+" to also allow it. Your camera streams only to him, only in this match.");
+      if(on){toast(retry?"Retrying live room video..."
+        :liveRoom.peerConsent?"Starting live room video..."
+        :lobby.guestJoined?"Live room camera ON — waiting for "+peerDisplay()+" to also turn it ON. Streams only to him, only in this lobby/match."
+        :"Live room camera ON — it will stream when your friend joins and also turns it ON. Nothing streams yet.");
         maybeStartLiveRoom();}
       else{stopLiveRoom(false);liveRoom.state=LiveRoomLogic.State.OFF;
         toast("Live room camera OFF — hologram mode.");}}
@@ -2003,8 +2020,16 @@ public class MainActivity extends Activity implements SensorEventListener {
         else if(screen==Screen.HELP)drawHelp(cv);
         else if(screen==Screen.QR_SCAN)drawQrScan(cv);}
       drawPicker(cv);
+      drawBanner(cv,now);
       cv.restore();
       if(trans<1f){p.setColor(((int)(120*(1f-trans))<<24)|0x000000);cv.drawRect(0,0,W,H,p);}}
+    void drawBanner(Canvas cv,long now){ // v2.5.1 toast: top zone, never over buttons
+      if(bannerText.length()==0||now>bannerUntil)return;
+      float[] z=UiLayout.toastZone();
+      int lines=Math.max(1,Math.min(3,(bannerText.length()+51)/52));
+      RectF r=new RectF(W*z[0],H*z[1],W*(z[0]+z[2]),H*z[1]+U*(6f+lines*4.4f));
+      panel(cv,r,0xE60A1C30,0xFF00E5FF);
+      wrapText(cv,bannerText,r.centerX(),r.top+U*5.2f,2.8f,0xFFFFFFFF,52);}
     void text(Canvas cv,String s,float x,float y,float size,int color,Paint.Align al,boolean bold){
       p.setColor(color);p.setTextSize(size*U);p.setTextAlign(al);
       boolean bengali=false;for(int i=0;i<s.length();i++)if(s.charAt(i)>=0x0980&&s.charAt(i)<=0x09FF){bengali=true;break;}
@@ -2517,21 +2542,27 @@ public class MainActivity extends Activity implements SensorEventListener {
       // right controls
       boolean host=lobbyPractice||amHost;
       if(host){
-        text(cv,"MATCH SIZE — total players",W*0.545f,H*0.315f,2.9f,0xFF00E5FF,Paint.Align.LEFT,true);
-        text(cv,lobbyPractice?"You + bots in your room":
-          "2 online players + bot-fill to size (more online humans coming)",
-          W*0.76f,H*0.695f,2.5f,0xFF90A4AE,Paint.Align.CENTER,false);
+        text(cv,"MATCH SIZE — total players",W*0.545f,H*0.285f,2.9f,0xFF00E5FF,Paint.Align.LEFT,true);
+        // v2.5.1: note sits BELOW the buttons (was drawn across LIVE ROOM CAMERA)
+        boolean pasteShown=!lobbyPractice&&netIsManual&&amHost;
+        String note=lobbyPractice?"You + bots in your room":
+          liveRoom.myConsent?"● LIVE ROOM CAMERA ON — streams only when your friend joins + turns his ON":
+          "2 online players + bot-fill to size (more online humans coming)";
+        text(cv,note,W*0.76f,H*(pasteShown?0.865f:0.80f),2.5f,
+          liveRoom.myConsent&&!lobbyPractice?0xFF69F0AE:0xFF90A4AE,Paint.Align.CENTER,liveRoom.myConsent);
       }else{
         text(cv,"Host controls: "+lobby.size+" players • "+(matchType.equals("dm")?"Deathmatch":"Elimination")
-          +" • bot-fill "+(lobby.botFill?"ON":"OFF"),W*0.76f,H*0.36f,3f,0xFFFFFFFF,Paint.Align.CENTER,true);
-        wrapText(cv,"The match starts only when the host presses START.",W*0.76f,H*0.43f,2.9f,0xFFB0BEC5,42);
+          +" • bot-fill "+(lobby.botFill?"ON":"OFF"),W*0.76f,H*0.315f,3f,0xFFFFFFFF,Paint.Align.CENTER,true);
+        wrapText(cv,"The match starts only when the host presses START.",W*0.76f,H*0.375f,2.9f,0xFFB0BEC5,42);
+        if(liveRoom.myConsent)text(cv,"● LIVE ROOM CAMERA ON — waiting for both sides",
+          W*0.76f,H*0.745f,2.5f,0xFF69F0AE,Paint.Align.CENTER,true);
       }
-      if(!lobbyPractice&&liveRoomAllowed())
-        wrapText(cv,"LIVE ROOM: see his real room live, he sees yours. Both must turn it ON. "
-          +"Phone camera sees one direction — look-around works inside his camera view and "
-          +"grows as he turns his phone. Front+back dual camera when supported. "
-          +BatteryLogic.BATTERY_NOTE,
-          W*0.76f,H*0.255f,2.45f,0xFFB0BEC5,46);
+      if(!lobbyPractice&&liveRoomAllowed()&&cs==CameraLogic.State.LIVE){
+        // two short lines in the free band above the controls — never over a button
+        text(cv,"LIVE ROOM: see his real room live, he sees yours — both turn it ON.",
+          W*0.76f,H*0.205f,2.45f,0xFFB0BEC5,Paint.Align.CENTER,false);
+        text(cv,"Dual front+back camera when supported; quality saves battery.",
+          W*0.76f,H*0.24f,2.45f,0xFF90A4AE,Paint.Align.CENTER,false);}
       for(UiLayout.Btn b:UiLayout.lobby(host,lobbyPractice)){
         if(b.action.equals("paste_reply")&&!(netIsManual&&amHost))continue;
         String lab=b.label;
@@ -2541,8 +2572,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(b.action.equals("lobby_start")&&!lobbyPractice)
           lab=lobby.canStartOnline()?"START MATCH ▶":lobby.guestJoined?"WAITING FOR READY...":"WAITING FOR PLAYER...";
         if(b.action.equals("dm_time"))lab="MATCH TIME: "+GameLogic.dmLabel(dmTimeIdx);
-        if(b.action.equals("live_room"))lab="LIVE ROOM CAMERA: "
-          +(liveRoom.isLive()?"LIVE ✓":liveRoom.myConsent?(liveRoom.peerConsent?"CONNECTING...":"ON — waiting for friend"):"OFF");
+        if(b.action.equals("live_room"))lab=liveRoom.buttonLabel(lobby.guestJoined);
         boolean sel=(b.action.equals("live_room")&&liveRoom.myConsent)
           ||b.action.equals("lobby_size_"+lobby.size)
           ||b.action.equals(matchType.equals("dm")?"mode_dm":"mode_elim")
@@ -3274,7 +3304,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(!cameraActive&&!liveRoom.isLive())btn(cv,"camera_retry","RETRY CAMERA",
           new RectF(mapX(0.735f),mapY(0.375f),mapX(0.905f),mapY(0.435f)),0xFFFFD740,false);
         if(liveRoomAllowed())btn(cv,"live_room",
-          liveRoom.isLive()?"LIVE ROOM: ON":liveRoom.myConsent?"LIVE ROOM: WAITING":"LIVE ROOM: OFF",
+          liveRoom.isLive()?"LIVE ROOM: LIVE ✓":liveRoom.state==LiveRoomLogic.State.FAILED&&liveRoom.myConsent
+            ?"LIVE ROOM: RETRY":liveRoom.myConsent?"LIVE ROOM: ON — WAITING":"LIVE ROOM: OFF",
           new RectF(mapX(0.560f),mapY(0.375f),mapX(0.725f),mapY(0.435f)),0xFF69F0AE,liveRoom.myConsent);
         btn(cv,"dual_cam","DUAL CAM: "+(dualCam?"ON":"OFF"),
           new RectF(mapX(0.560f),mapY(0.515f),mapX(0.725f),mapY(0.575f)),0xFF00B8D4,dualCam);

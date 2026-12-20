@@ -1,3 +1,61 @@
+# TagArena AR v2.5.1 — Build Report (2026-12-20)
+
+APK: `TagArenaAR-v2.5.1.apk` — 15,803,438 bytes (~15.1 MB), package
+`com.shahriar.tagarena`, version 2.5.1 (code 10), min Android 8.0 (API 26),
+target API 34, landscape.
+SHA-256: `5306f0302b968b94704c02a0c6f43e8fc245d509a734a995fd1c89aa4b0aa869`.
+Same signing certificate as v1.0–v2.5.0 (SHA-256 `b0fa828b…a6e5e`, verified
+identical on v2.5.0/v2.5.1 APKs; v2+v3 schemes verify) — installs over v2.5.0
+keeping data. Keystore/password local only, never uploaded/printed. NOT
+uploaded to GitHub by the builder — parent publishes v2.5.1 and deletes v2.5.0.
+Old APK/intermediates deleted; only the v2.5.1 APK is kept locally.
+
+## Bug (Shahriar screenshot, FRIEND LOBBY — ONLINE) + root cause
+Tapping LIVE ROOM CAMERA: OFF repeatedly only showed toast "Live room is for
+Friend Far / Public — Same Room already shows the real p…" although he WAS in
+the Friend Far online lobby. Root cause: `liveRoomAllowed()` was
+`multi && !connectKind.equals("lan")`, and `multi` only becomes true when the
+peer connects — a host waiting for his friend (or a guest still connecting)
+failed the guard and got the Same Room message. Permission must depend on the
+selected mode, not connection state.
+
+## Fix
+- `LiveRoomLogic.allowedForMode(connectKind, publicMode, practice)`: online /
+  manual / public allowed before anyone joins; LAN (Same Room) and Practice
+  blocked, and a stale public flag cannot unlock Same Room.
+  `allowedForEntry(...)` names every entry path for tests: host friend, join
+  friend, invite friend, public host, public join, manual host/join, rematch
+  (online/manual/public) allowed; same_room/practice blocked.
+- Entry paths audited + flags normalised: host/join/manual clear stale
+  practice flag; Same Room/Friend Far/manual menu choices and Practice clear
+  stale public flags; goMenu clears stale multi/practice; on connect, consent
+  is re-sent (already existed) and Same Room force-resets consent; CAMCONSENT
+  from a peer is ignored outside Friend Far/Public/manual.
+- Toggle state machine (`toggleConsent` + `buttonLabel`): OFF → ON — waiting
+  for friend → ON — waiting for friend consent → CONNECTING → LIVE ✓; FAILED
+  label offers TAP RETRY and tapping retries instead of toggling off; peer
+  turning off returns to waiting. Streaming still requires both consents in a
+  joined lobby/match (`canStream` unchanged) — nothing streams pre-join.
+- Toast: Android toast replaced by an in-app top banner (`UiLayout.toastZone`)
+  disjoint from every lobby button; lobby right column re-spaced (host live
+  row y .60, start .675–.76, paste .775–.83; guest live .64–.70), explanation
+  shortened to two lines in the free band, bottom note moved below the buttons
+  (screenshot had note text crossing LIVE ROOM CAMERA), camera-ON indicator
+  line under the controls. Label shrink-to-fit keeps the full state readable.
+- Tests: **4,758 JVM checks pass, 0 fail** (was 4,689; +69: mode/entry-path
+  matrix, toggle/label/retry state machine, toast-zone disjoint from all lobby
+  buttons, lobby rows fit ≤0.90 height, live/start disjoint, note band).
+  No-dead-options audit: 187 actions, none missing.
+- Skills (named proof): `gamedev-game-ui-ux`, `mobile-design-android`,
+  `android-emulator-testing`, `android_app_release_acceptance_gate` (JVM audits
+  here, phone-only paths labelled untested). No download needed.
+- UNTESTED on real phones: Friend Far lobby toggle ON pre-join on his iQOO
+  Neo10, consent exchange + live stream start when friend joins/consents,
+  Public/manual/rematch lobby toggles, banner readability, lobby layout at his
+  aspect, v2.5.0→v2.5.1 update data preservation. JVM tests prove logic only;
+  nothing claimed fixed until Shahriar confirms.
+
+---
 # TagArena AR v2.5.0 — Build Report (2026-12-20)
 
 APK: `TagArenaAR-v2.5.apk` — 15,803,438 bytes (~15.1 MB, real WebRTC native library,

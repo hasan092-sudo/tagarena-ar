@@ -381,7 +381,7 @@ public class TestMain{
       &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
     check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
       &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
-    check("current version is 2.5.0",UpdateLogic.CURRENT_VERSION.equals("2.5.0"));
+    check("current version is 2.5.1",UpdateLogic.CURRENT_VERSION.equals("2.5.1"));
     String ghJson="{\"tag_name\":\"v2.6.0\",\"name\":\"TagArena AR v2.6.0\","
       +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.6.0\","
       +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
@@ -590,7 +590,7 @@ public class TestMain{
     // bottom-nav UPDATE label readable at every aspect (shrink rule estimate)
     for(float aspect:aspects){
       float cardWU=0.125f*aspect*100f,size=Math.min(3.4f,9.5f*0.34f);
-      float tw="UPDATE v2.5.0".length()*0.58f*size;
+      float tw="UPDATE v2.5.1".length()*0.58f*size;
       if(tw>cardWU*0.92f)size*=cardWU*0.92f/tw;
       check("update label fits readable @"+aspect,size>=2.0f);}
 
@@ -624,8 +624,8 @@ public class TestMain{
     check("opponent dedupe 1v1",ProfileSocial.dedupeOpponentName("hasan","Hasan").equals("Hasan (2)")
       &&ProfileSocial.dedupeOpponentName("hasan","Rahim").equals("Rahim")
       &&ProfileSocial.dedupeOpponentName("hasan","").equals("Opponent"));
-    check("version 2.5.0 for update check",UpdateLogic.CURRENT_VERSION.equals("2.5.0")
-      &&UpdateLogic.isNewer("v2.5.0","2.3.0")&&UpdateLogic.isNewer("v2.5.0","2.4.0"));
+    check("version 2.5.1 for update check",UpdateLogic.CURRENT_VERSION.equals("2.5.1")
+      &&UpdateLogic.isNewer("v2.5.1","2.5.0")&&UpdateLogic.isNewer("v2.5.1","2.3.0"));
 
     // ---- v2.4 lobby state machine ----
     MatchLobby lb=new MatchLobby();
@@ -716,6 +716,65 @@ public class TestMain{
       Math.abs(pan.transXFrac())<=(LiveRoomLogic.OVERSCAN-1f)/2f+0.001f);
     check("feed hit thresholds",LiveRoomLogic.feedHit(0.2f)&&!LiveRoomLogic.feedHit(0.1f)
       &&LiveRoomLogic.feedHeadHit(0.2f));
+    // ---- v2.5.1 regression: Friend Far lobby toggle before peer joins ----
+    // Screenshot bug: host in FRIEND LOBBY — ONLINE tapped LIVE ROOM CAMERA: OFF
+    // and only got the Same Room toast, because the guard used peer-connected.
+    check("friend far host lobby toggle allowed pre-join",
+      LiveRoomLogic.allowedForMode("online",false,false));
+    check("public lobby toggle allowed pre-join",
+      LiveRoomLogic.allowedForMode("online",true,false));
+    check("manual direct lobby toggle allowed",
+      LiveRoomLogic.allowedForMode("manual",false,false));
+    check("same room honest block",!LiveRoomLogic.allowedForMode("lan",false,false));
+    check("stale public flag cannot unlock same room",
+      !LiveRoomLogic.allowedForMode("lan",true,false));
+    check("practice honest block",!LiveRoomLogic.allowedForMode("online",true,true));
+    check("unknown mode blocked",!LiveRoomLogic.allowedForMode("",false,false)
+      &&!LiveRoomLogic.allowedForMode(null,false,false));
+    String[] okEntries={"host_friend","join_friend","invite_friend","public_host",
+      "public_join","manual_host","manual_join","rematch_online","rematch_manual",
+      "rematch_public"};
+    for(String e:okEntries)check("live room entry "+e,LiveRoomLogic.allowedForEntry(e));
+    check("live room entry same_room blocked",!LiveRoomLogic.allowedForEntry("same_room"));
+    check("live room entry practice blocked",!LiveRoomLogic.allowedForEntry("practice"));
+    check("live room entry null blocked",!LiveRoomLogic.allowedForEntry(null));
+    LiveRoomLogic tog=new LiveRoomLogic();
+    check("toggle label starts OFF",tog.buttonLabel(false).endsWith("OFF"));
+    check("toggle ON pre-join succeeds",tog.toggleConsent()&&tog.myConsent
+      &&tog.state==LiveRoomLogic.State.WAITING_CONSENT&&!tog.canStream(true));
+    check("toggle ON label waiting for friend",
+      tog.buttonLabel(false).contains("ON")&&tog.buttonLabel(false).contains("waiting for friend"));
+    tog.setPeerConsent(true);
+    check("both consent in lobby can stream",tog.canStream(true)
+      &&tog.buttonLabel(true).contains("CONNECTING"));
+    tog.live();
+    check("live label clear",tog.buttonLabel(true).contains("LIVE"));
+    check("toggle OFF stops consent",!tog.toggleConsent()&&!tog.myConsent&&!tog.canStream(true));
+    tog.toggleConsent();tog.setPeerConsent(true);tog.failed("NAT blocked");
+    check("failed label offers retry",tog.buttonLabel(true).contains("RETRY"));
+    check("failed tap retries not off",tog.toggleConsent()&&tog.myConsent
+      &&tog.state==LiveRoomLogic.State.CONNECTING);
+    tog.setPeerConsent(false);
+    check("peer off returns to waiting",tog.state==LiveRoomLogic.State.WAITING_CONSENT
+      &&tog.buttonLabel(true).contains("waiting for friend consent"));
+    // toast banner + lobby bottom rows never cover buttons / fit screen
+    float[] tz=UiLayout.toastZone();
+    for(boolean host:new boolean[]{true,false})
+      for(UiLayout.Btn b:UiLayout.lobby(host,false))
+        check("toast clear of lobby "+(host?"host ":"guest ")+b.action,
+          UiLayout.rectsDisjoint(tz,new float[]{b.x,b.y,b.w,b.h}));
+    for(boolean host:new boolean[]{true,false})
+      for(UiLayout.Btn b:UiLayout.lobby(host,false))
+        check("lobby row fits "+(host?"host ":"guest ")+b.action,
+          b.x>=0&&b.y>=0&&b.x+b.w<=1.001f&&b.y+b.h<=0.90f);
+    UiLayout.Btn liveBtn=null,startBtn=null;
+    for(UiLayout.Btn b:UiLayout.lobby(true,false)){
+      if(b.action.equals("live_room"))liveBtn=b;
+      if(b.action.equals("lobby_start"))startBtn=b;}
+    check("host live room above start, disjoint",liveBtn!=null&&startBtn!=null
+      &&liveBtn.y+liveBtn.h<startBtn.y);
+    check("host bottom note band below paste row",
+      0.775f+0.055f<0.865f&&startBtn.y+startBtn.h<0.80f);
     // ---- v2.4 dual camera + battery quality ----
     check("saver always low",BatteryLogic.target(BatteryLogic.Picker.SAVER,100,0,true)
       ==BatteryLogic.Quality.LOW);
