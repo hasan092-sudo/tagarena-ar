@@ -69,6 +69,8 @@ public class MainActivity extends Activity implements SensorEventListener {
   VisibleLogic.Killcam killcam=new VisibleLogic.Killcam(); boolean killcamOpen=false;
   boolean spectating=false; long qrScanStartedAt=0; float adsBlend=0;
   int spectateIdx=0; long lastPeerMsgAt=0; boolean peerTimeoutWarned=false; int previewW=1280,previewH=720; float camFovDeg=0;
+  int camSensorOrientation=90; boolean camFrontFacing=false; int frontSensorOrientation=270;
+  java.util.Map<Target,float[]> labelRects=new java.util.HashMap<Target,float[]>();
   int reloadSoundStage=0; long reloadStartedAt=0; // 0 AUTO 1 SAVER 2 BALANCED 3 MAX
   TextureView frontTex=null; CameraDevice frontCam=null; CameraCaptureSession frontSession=null;
   HandlerThread frontThread=null; Handler frontHandler=null; boolean frontPreviewOn=false;
@@ -322,6 +324,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         float score=CameraLogic.cameraScore(back,fov,depthOnly);
         if(score>bestScore){bestScore=score;id=cid;camChars=ch;camFovDeg=fov;}}
       if(camChars!=null){
+        Integer so=camChars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        if(so!=null)camSensorOrientation=so;
+        Integer lf=camChars.get(CameraCharacteristics.LENS_FACING);
+        camFrontFacing=lf!=null&&lf==CameraCharacteristics.LENS_FACING_FRONT;
         Boolean fl=camChars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
         flashAvailable=fl!=null&&fl;
         aeCompRange=camChars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
@@ -374,14 +380,32 @@ public class MainActivity extends Activity implements SensorEventListener {
         }catch(Exception e){cameraActive=false;cameraError="preview failed: "+e.getMessage();}}
         public void onConfigureFailed(CameraCaptureSession s){cameraActive=false;cameraError="preview could not be configured";}},camHandler);
     }catch(Exception e){cameraActive=false;cameraError="preview failed: "+e.getMessage();}}
-  /** Centre-crop the preview to fill the screen (no stretch, real room fills view). */
-  void configurePreviewTransform(){
-    try{if(tex==null||tex.getWidth()==0||tex.getHeight()==0)return;
-      float[] eff=CameraLogic.effectiveBuffer(previewW,previewH,tex.getWidth()>=tex.getHeight());
-      float[] sc=CameraLogic.cropScale(tex.getWidth(),tex.getHeight(),eff[0],eff[1]);
+  /** v2.7 ROOT-CAUSE FIX: the old transform only scaled (centre-crop) and
+   *  never rotated, so in landscape the room was rotated 90 degrees (ground
+   *  vertical, trees sideways) and stretched long. Now the full Camera2
+   *  transform: sensor orientation + display rotation, swapped bufferRect
+   *  for sideways sensors, aspect-fill scale (true aspect, no stretch),
+   *  front camera mirrored. */
+  void configurePreviewTransform(){applyPreviewTransform(tex,previewW,previewH,camSensorOrientation,camFrontFacing);}
+  void applyPreviewTransform(TextureView tv,int bufW,int bufH,int sensorOrientation,boolean frontFacing){
+    try{if(tv==null||tv.getWidth()==0||tv.getHeight()==0||bufW<=0||bufH<=0)return;
+      int vw=tv.getWidth(),vh=tv.getHeight();
+      int rotation=Surface.ROTATION_0;
+      try{rotation=getWindowManager().getDefaultDisplay().getRotation();}catch(Exception e){}
       Matrix m=new Matrix();
-      m.setScale(sc[0],sc[1],tex.getWidth()/2f,tex.getHeight()/2f);
-      tex.setTransform(m);}catch(Exception e){}}
+      RectF viewRect=new RectF(0,0,vw,vh);
+      RectF bufferRect=SceneLogic.swapBufferAspect(sensorOrientation)
+        ?new RectF(0,0,bufH,bufW):new RectF(0,0,bufW,bufH);
+      bufferRect.offset(viewRect.centerX()-bufferRect.centerX(),
+        viewRect.centerY()-bufferRect.centerY());
+      m.setRectToRect(viewRect,bufferRect,Matrix.ScaleToFit.FILL);
+      float scale=Math.max((float)vh/bufH,(float)vw/bufW);
+      m.postScale(scale,scale,viewRect.centerX(),viewRect.centerY());
+      int rotateDeg=SceneLogic.previewRotationDeg(sensorOrientation,rotation);
+      if(rotateDeg!=0)m.postRotate(rotateDeg,viewRect.centerX(),viewRect.centerY());
+      if(SceneLogic.mirrorPreview(frontFacing))
+        m.postScale(-1f,1f,viewRect.centerX(),viewRect.centerY());
+      tv.setTransform(m);}catch(Exception e){}}
   CaptureRequest.Builder buildPreviewRequest(Surface surf)throws Exception{
     CaptureRequest.Builder b=cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
     b.addTarget(surf);if(reader!=null)b.addTarget(reader.getSurface());
@@ -559,8 +583,11 @@ public class MainActivity extends Activity implements SensorEventListener {
       CameraManager cm=(CameraManager)getSystemService(CAMERA_SERVICE);
       String frontId=null;
       for(String id:cm.getCameraIdList()){
-        Integer f=cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
-        if(f!=null&&f==CameraCharacteristics.LENS_FACING_FRONT){frontId=id;break;}}
+        CameraCharacteristics fch=cm.getCameraCharacteristics(id);
+        Integer f=fch.get(CameraCharacteristics.LENS_FACING);
+        if(f!=null&&f==CameraCharacteristics.LENS_FACING_FRONT){frontId=id;
+          Integer fso=fch.get(CameraCharacteristics.SENSOR_ORIENTATION);
+          if(fso!=null)frontSensorOrientation=fso;break;}}
       if(frontId==null||frontTex==null||!frontTex.isAvailable())return;
       if(frontThread==null){frontThread=new HandlerThread("frontcam");frontThread.start();
         frontHandler=new Handler(frontThread.getLooper());}
@@ -569,6 +596,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         public void onOpened(CameraDevice d){frontCam=d;frontPreviewOn=true;
           try{SurfaceTexture st=frontTex.getSurfaceTexture();
             st.setDefaultBufferSize(640,360);
+            ui.post(new Runnable(){public void run(){
+              applyPreviewTransform(frontTex,640,360,frontSensorOrientation,true);}});
             final Surface surf=new Surface(st);
             d.createCaptureSession(java.util.Collections.singletonList(surf),
               new CameraCaptureSession.StateCallback(){
@@ -2985,9 +3014,14 @@ public class MainActivity extends Activity implements SensorEventListener {
     void drawCovers(Canvas cv,long now,boolean personMode){
       boolean low=activeGameplay()&&playerHp>0&&playerHp<170;
       if(!personMode)for(int i=0;i<covers.size();i++){Cover c=covers.get(i);
-        float cx=viewpoint.viewX(c.x,c.depth)*W,cy=viewpoint.viewY(c.y,c.depth)*H,
-          sc=GameLogic.clamp(14f/c.depth,0.6f,1.8f)*viewpoint.scale(c.depth);
-        float cw=U*12*sc,ch=U*13*sc;
+        // v2.7 one ground plane: cover bottom sits on groundY(depth),
+        // size from the same perspective scale as bots/rings. No floating.
+        float cx=viewpoint.viewX(c.x,c.depth)*W;
+        float groundBottom=viewpoint.viewY(SceneLogic.coverBottomY(c.depth),c.depth)*H;
+        float sc=SceneLogic.groundScale(c.depth)*viewpoint.scale(c.depth);
+        float cw=U*SceneLogic.coverWidthU(c.depth)*viewpoint.scale(c.depth),
+          ch=U*SceneLogic.coverHeightU(c.depth)*viewpoint.scale(c.depth);
+        float cy=groundBottom-ch/2;
         boolean glow=low||nightEffective||inCover==c;
         drawCoverObject(cv,c,cx,cy,cw,ch,glow);
         if(inCover==c)text(cv,"YOU ARE HERE",cx,cy-ch/2-U*2,2.6f,0xFF69F0AE,Paint.Align.CENTER,true);
@@ -3013,6 +3047,102 @@ public class MainActivity extends Activity implements SensorEventListener {
       float px=-dy,py=dx;
       a.moveTo(x+dx*sz,y+dy*sz);a.lineTo(x-dx*sz*0.6f+px*sz*0.7f,y-dy*sz*0.6f+py*sz*0.7f);
       a.lineTo(x-dx*sz*0.6f-px*sz*0.7f,y-dy*sz*0.6f-py*sz*0.7f);a.close();cv.drawPath(a,p);}
+    /** v2.7 detailed solid hologram soldier: helmet+visor, armoured torso,
+     *  arms bent to the weapon grip, legs with boots/knee pads. Proportions
+     *  from bw/bh (same geometry as hitbox). Walk swing, shooting lean,
+     *  hit flash and slowed states animated. Not a stick figure. */
+    void drawSoldier(Canvas cv,Target t,float cx,float cy,float bw,float bh,
+        float sc,int col,long now,boolean slowed){
+      float walk=(float)Math.sin(now/150.0+t.phase*3)*(slowed?0.35f:1f);
+      float lean=(t.telegraph>0||now-t.muzzleAt<160)?bw*0.10f:0f;
+      float bob=Math.abs(walk)*bh*0.015f;
+      float hipY=cy+bh*0.30f-bob,shY=cy-bh*0.34f-bob,headCy=cy-bh*0.62f-bob;
+      int dark=(col&0x00FFFFFF)|0xB3000000,mid=(col&0x00FFFFFF)|0xE6000000;
+      int light=0xE6FFFFFF;
+      p.setStyle(Paint.Style.FILL);
+      // legs: thigh + shin polygons with walk swing, boots on the ground
+      for(int side=-1;side<=1;side+=2){
+        float swing=walk*side*bw*0.42f;
+        float hipX=cx+side*bw*0.34f,kneeX=cx+side*bw*0.40f+swing*0.55f;
+        float footX=cx+side*bw*0.42f+swing,footY=cy+bh*0.98f;
+        float kneeY=cy+bh*0.64f-bob*0.5f;
+        limb(cv,hipX,hipY,kneeX,kneeY,bw*0.30f,dark);
+        limb(cv,kneeX,kneeY,footX,footY-bh*0.05f,bw*0.24f,mid);
+        p.setColor(dark); // boot
+        cv.drawRoundRect(new RectF(footX-bw*0.20f,footY-bh*0.06f,
+          footX+bw*0.34f,footY),U*0.7f,U*0.7f,p);
+        p.setColor(light); // knee pad
+        cv.drawCircle(kneeX,kneeY,bw*0.15f,p);
+      }
+      // torso: armoured vest with plates, belt, backpack hint
+      p.setColor(dark);
+      cv.drawRoundRect(new RectF(cx-bw*0.78f+lean,shY-bh*0.04f,
+        cx-bw*0.55f+lean,hipY+bh*0.06f),U*1.2f,U*1.2f,p); // backpack edge
+      Path torso=new Path();
+      torso.moveTo(cx-bw*0.72f+lean,shY);torso.lineTo(cx+bw*0.72f+lean,shY);
+      torso.lineTo(cx+bw*0.52f,hipY);torso.lineTo(cx-bw*0.52f,hipY);torso.close();
+      LinearGradient tg=new LinearGradient(cx-bw,shY,cx+bw,hipY,
+        mid,dark,Shader.TileMode.CLAMP);
+      p.setShader(tg);cv.drawPath(torso,p);p.setShader(null);
+      p.setColor(light); // chest plate + centre light
+      cv.drawRoundRect(new RectF(cx-bw*0.46f+lean,shY+bh*0.07f,
+        cx+bw*0.46f+lean,shY+bh*0.30f),U*1.4f,U*1.4f,p);
+      p.setColor(0xFFFFD740);cv.drawCircle(cx+lean,shY+bh*0.185f,U*1.15f*sc,p);
+      p.setColor(dark); // belt + pouches
+      cv.drawRect(cx-bw*0.54f,hipY-bh*0.045f,cx+bw*0.54f,hipY+bh*0.045f,p);
+      for(int i=-1;i<=1;i++)cv.drawRoundRect(new RectF(
+        cx+i*bw*0.34f-bw*0.13f,hipY+bh*0.05f,cx+i*bw*0.34f+bw*0.13f,
+        hipY+bh*0.16f),U*0.6f,U*0.6f,p);
+      // shoulder pads
+      p.setColor(mid);
+      cv.drawCircle(cx-bw*0.74f+lean,shY+bh*0.03f,bw*0.30f,p);
+      cv.drawCircle(cx+bw*0.74f+lean,shY+bh*0.03f,bw*0.30f,p);
+      // arms bent forward to the weapon grip (grip anchor from SceneLogic)
+      float[] grip=SceneLogic.gripOffsetU(bw/U,bh/U);
+      float gx=cx+grip[0]*U,gy=cy+grip[1]*U-bob;
+      limb(cv,cx-bw*0.74f+lean,shY+bh*0.05f,cx-bw*0.30f,cy-bh*0.02f-bob,bw*0.24f,mid);
+      limb(cv,cx-bw*0.30f,cy-bh*0.02f-bob,gx,gy,bw*0.20f,dark);
+      limb(cv,cx+bw*0.74f+lean,shY+bh*0.05f,cx+bw*0.85f,cy-bh*0.06f-bob,bw*0.24f,mid);
+      limb(cv,cx+bw*0.85f,cy-bh*0.06f-bob,gx+bw*0.85f,gy-bh*0.02f,bw*0.20f,dark);
+      // head: helmet dome + visor + chin guard (not a bare circle)
+      p.setColor(mid);
+      cv.drawCircle(cx+lean,headCy,U*4.3f*sc,p);
+      Path helm=new Path();
+      helm.addArc(new RectF(cx+lean-U*4.9f*sc,headCy-U*5.2f*sc,
+        cx+lean+U*4.9f*sc,headCy+U*3.4f*sc),180,180);
+      helm.lineTo(cx+lean+U*4.9f*sc,headCy+U*0.6f*sc);
+      helm.lineTo(cx+lean-U*4.9f*sc,headCy+U*0.6f*sc);helm.close();
+      p.setColor(dark);cv.drawPath(helm,p);
+      p.setColor(0xE60B1C2A); // visor
+      cv.drawRoundRect(new RectF(cx+lean-U*3.6f*sc,headCy-U*1.5f*sc,
+        cx+lean+U*3.6f*sc,headCy+U*1.1f*sc),U*1.3f*sc,U*1.3f*sc,p);
+      p.setColor(0xFF69F0AE); // visor glint
+      cv.drawRect(cx+lean-U*3.2f*sc,headCy-U*1.1f*sc,
+        cx+lean+U*0.6f*sc,headCy-U*0.45f*sc,p);
+      p.setColor(dark); // chin guard + helmet stripe
+      cv.drawRoundRect(new RectF(cx+lean-U*2.6f*sc,headCy+U*2.2f*sc,
+        cx+lean+U*2.6f*sc,headCy+U*3.9f*sc),U*0.9f,U*0.9f,p);
+      p.setColor(col);
+      cv.drawRect(cx+lean-U*0.55f*sc,headCy-U*5.1f*sc,
+        cx+lean+U*0.55f*sc,headCy-U*1.8f*sc,p);
+      // hologram scanlines over the body (subtle, never wireframe)
+      p.setColor(0x22FFFFFF);
+      for(float yy=shY;yy<hipY;yy+=U*1.7f)
+        cv.drawRect(cx-bw*0.66f,yy,cx+bw*0.66f,yy+U*0.35f,p);
+      if(now-t.muzzleAt<110){p.setColor(0xFFFFF59D);
+        cv.drawCircle(gx+bw*1.7f,gy-bh*0.04f,U*2.0f*sc,p);
+        p.setColor(0x88FFCC80);cv.drawCircle(gx+bw*1.7f,gy-bh*0.04f,U*3.4f*sc,p);}
+    }
+    /** Thick limb segment (tapered quad) between two joints. */
+    void limb(Canvas cv,float x1,float y1,float x2,float y2,float w,int color){
+      float dx=x2-x1,dy=y2-y1,len=(float)Math.max(1f,Math.hypot(dx,dy));
+      float px=-dy/len*w/2,py=dx/len*w/2;
+      Path q=new Path();
+      q.moveTo(x1+px,y1+py);q.lineTo(x1-px,y1-py);
+      q.lineTo(x2-px*0.78f,y2-py*0.78f);q.lineTo(x2+px*0.78f,y2+py*0.78f);
+      q.close();p.setColor(color);p.setStyle(Paint.Style.FILL);cv.drawPath(q,p);
+      p.setColor(color);cv.drawCircle(x1,y1,w*0.42f,p);cv.drawCircle(x2,y2,w*0.36f,p);
+    }
     void drawTarget(Canvas cv,Target t){
       float sc=targetScale(t);float cx=viewpoint.viewX(t.x,t.depth)*W,cy=viewpoint.viewY(t.y,t.depth)*H;
       if(!t.alive){ // death fall animation, then gone
@@ -3025,40 +3155,18 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(nightEffective){
         p.setColor(0x3369F0AE);cv.drawCircle(cx,cy,bh*0.95f,p);
         p.setColor(0x2269F0AE);cv.drawCircle(cx,cy,bh*1.25f,p);}
-      // v2.6 SINGLE solid hologram soldier. Root cause of the duplicated
-      // wireframe robot: the enemy sprite sheet AND a wireframe body were
-      // both drawn, offset from each other. Now: sprite OR solid body, never both.
-      Bitmap sheet=Art.bmp(MainActivity.this,"enemy_sheet");
-      p.setColor(0x55000000);cv.drawOval(new RectF(cx-bw*1.15f,cy+bh*0.92f,cx+bw*1.15f,cy+bh*1.10f),p);
-      if(sheet!=null){
-        int frame; // walk cycle / shooting / hit / slowed animation states
-        if(t.flash>0.5f)frame=6;
-        else if(slowed)frame=5;
-        else if(t.telegraph>0||now-t.muzzleAt<160)frame=7;
-        else frame=(int)((now/150+(t.bot?t.phase*3:0))%4);
-        float sw=bh*1.30f,sh=bh*1.95f;
-        p.setFilterBitmap(true);p.setAlpha(t.flash>0.3f?235:255);
-        cv.drawBitmap(sheet,Art.enemySrc(frame,sheet),
-          new RectF(cx-sw/2,cy-sh*0.62f,cx+sw/2,cy+sh*0.38f),p);p.setAlpha(255);
-        if(now-t.muzzleAt<110){p.setColor(0xFFFFF59D);
-          cv.drawCircle(cx+bw*1.5f,cy-bh*0.18f,U*2.2f*sc,p);
-          p.setColor(0x88FFCC80);cv.drawCircle(cx+bw*1.5f,cy-bh*0.18f,U*3.8f*sc,p);}
-      }else{ // solid filled fallback body (shaded, not wireframe)
-        Path body=new Path();body.moveTo(cx-bw,cy-bh*0.38f);body.lineTo(cx+bw,cy-bh*0.38f);
-        body.lineTo(cx+bw*0.65f,cy+bh*0.25f);body.lineTo(cx+bw*0.8f,cy+bh*0.95f);
-        body.lineTo(cx+bw*0.25f,cy+bh*0.95f);body.lineTo(cx,cy+bh*0.35f);
-        body.lineTo(cx-bw*0.25f,cy+bh*0.95f);body.lineTo(cx-bw*0.8f,cy+bh*0.95f);
-        body.lineTo(cx-bw*0.65f,cy+bh*0.25f);body.close();
-        LinearGradient eg=new LinearGradient(cx-bw,cy-bh,cx+bw,cy+bh,
-          (col&0x00FFFFFF)|0xE6000000,(col&0x00FFFFFF)|0x73000000,Shader.TileMode.CLAMP);
-        p.setShader(eg);p.setStyle(Paint.Style.FILL);cv.drawPath(body,p);p.setShader(null);
-        p.setColor(col);cv.drawCircle(cx,cy-bh*0.62f,U*4.2f*sc,p);
-        p.setColor(0xE60B1C2A);cv.drawRoundRect(new RectF(cx-bw*0.52f,cy-bh*0.70f,cx+bw*0.52f,cy-bh*0.55f),U*1.2f,U*1.2f,p);
-        p.setColor(0xFFFFD740);cv.drawCircle(cx,cy-bh*0.12f,U*1.15f*sc,p);
-      }
+      // v2.7 DETAILED solid hologram soldier (armour, helmet, limbs with
+      // real proportions) — the old enemy sprite sheet was a blue stick
+      // figure in Shahriar's screenshot. Drawn vector, animated walk/shoot/
+      // hit/slowed, feet on the shared ground plane.
+      float feetY=cy+bh*0.98f;
+      p.setColor(0x55000000);
+      cv.drawOval(new RectF(cx-bw*0.95f,feetY-U*0.7f*sc,cx+bw*0.95f,feetY+U*0.9f*sc),p);
+      drawSoldier(cv,t,cx,cy,bw,bh,sc,col,now,slowed);
       // hologram ground ring so the soldier stands IN the real room
-      p.setStyle(Paint.Style.STROKE);p.setColor((col&0x00FFFFFF)|0x99000000);p.setStrokeWidth(U*0.45f);
-      cv.drawOval(new RectF(cx-bw*1.35f,cy+bh*0.88f,cx+bw*1.35f,cy+bh*1.14f),p);
+      float[] ring=SceneLogic.ringRadii(bw/U,sc);
+      p.setStyle(Paint.Style.STROKE);p.setColor((col&0x00FFFFFF)|0x99000000);p.setStrokeWidth(U*0.4f);
+      cv.drawOval(new RectF(cx-ring[0]*U,feetY-ring[1]*U,cx+ring[0]*U,feetY+ring[1]*U),p);
       p.setStyle(Paint.Style.FILL);
       if(t.telegraph>0){p.setColor(0xFFFF1744);cv.drawCircle(cx+bw*0.9f,cy-bh*0.2f,U*1.1f,p);
         p.setStyle(Paint.Style.STROKE);p.setColor(0x88FF1744);cv.drawLine(cx+bw*0.9f,cy-bh*0.2f,W/2,H*0.55f,p);p.setStyle(Paint.Style.FILL);}
@@ -3072,13 +3180,23 @@ public class MainActivity extends Activity implements SensorEventListener {
       Weapons.W tw=Weapons.ALL.get(Math.max(0,Math.min(Weapons.ALL.size()-1,
         t.bot?t.weaponIdx:remoteWeaponIdx)));
       Bitmap twSheet=Art.bmp(MainActivity.this,"weapons_sheet");
-      if(twSheet!=null){float ww=bw*2.5f,wh=ww*0.55f;
+      if(twSheet!=null){ // v2.7 weapon gripped in the hands: grip anchor at
+        // chest, length by category, never floating detached beside him.
+        float[] grip=SceneLogic.gripOffsetU(bw/U,bh/U);
+        float gx=cx+grip[0]*U,gy=cy+grip[1]*U;
+        float ww=SceneLogic.weaponLengthU(tw.category,bw/U)*U,wh=ww*0.42f;
+        boolean reloadingPose=!t.bot&&remoteReloading;
+        cv.save();cv.rotate(reloadingPose?24f:6f,gx,gy);
         p.setFilterBitmap(true);
         cv.drawBitmap(twSheet,Art.weaponSrc(t.bot?t.weaponIdx:remoteWeaponIdx,twSheet),
-          new RectF(cx+bw*0.25f,cy-bh*0.30f,cx+bw*0.25f+ww,cy-bh*0.30f+wh),p);}
+          new RectF(gx,gy-wh*0.55f,gx+ww,gy+wh*0.45f),p);
+        cv.restore();
+        // hands over the grip so it reads as held
+        p.setColor(col);cv.drawCircle(gx+ww*0.16f,gy+wh*0.18f,U*1.15f*sc,p);
+        cv.drawCircle(gx+ww*0.52f,gy+wh*0.05f,U*1.05f*sc,p);}
       if(!t.bot&&now-remoteMuzzleAt<90){p.setColor(0xFFFFF59D);
-        cv.drawCircle(cx+bw*2.6f,cy-bh*0.18f,U*2.6f*sc,p);
-        p.setColor(0x88FFCC80);cv.drawCircle(cx+bw*2.6f,cy-bh*0.18f,U*4.4f*sc,p);}
+        cv.drawCircle(cx+bw*1.85f,cy-bh*0.10f,U*2.6f*sc,p);
+        p.setColor(0x88FFCC80);cv.drawCircle(cx+bw*1.85f,cy-bh*0.10f,U*4.4f*sc,p);}
       if(!t.bot&&remoteReloading)text(cv,"RELOADING",cx,cy-bh*0.98f,2.7f,0xFFFFCC80,Paint.Align.CENTER,true);
       if(!t.bot&&remoteCrouch)text(cv,"CROUCHED",cx,cy+bh*1.24f,2.5f,0xFFB0BEC5,Paint.Align.CENTER,true);
       if(!t.bot&&remotePeek)text(cv,"PEEKING",cx+bw*1.7f,cy-bh*0.55f,2.5f,0xFFFFCC80,Paint.Align.LEFT,true);
@@ -3105,19 +3223,24 @@ public class MainActivity extends Activity implements SensorEventListener {
       // stacked rows inside one panel, never overlapping each other.
       if(t.alive){
         float plateW=Math.max(bw*2.3f,U*17f),plateH=U*10.5f;
-        float plateTop=cy-bh*0.98f-plateH;
-        RectF plate=new RectF(cx-plateW/2,plateTop,cx+plateW/2,plateTop+plateH);
+        float[] lr=labelRects.get(t);
+        float plateTop=lr!=null?lr[1]:Math.max(H*0.19f,cy-bh*0.98f-plateH);
+        float plateLeft=lr!=null?lr[0]:cx-plateW/2;
+        if(lr!=null){plateW=lr[2];plateH=lr[3];}
+        RectF plate=new RectF(plateLeft,plateTop,plateLeft+plateW,plateTop+plateH);
+        float plateCx=plate.centerX();
         panel(cv,plate,0xCC0B1C2A,col);
         text(cv,t.name+(slowed?" ❄":"")+"  •  "+Math.round(Math.max(0,t.hp))+" HP",
-          cx,plateTop+U*3.6f,2.9f,0xFFFFFFFF,Paint.Align.CENTER,true);
+          plateCx,plateTop+U*3.6f,2.9f,0xFFFFFFFF,Paint.Align.CENTER,true);
         RectF bar=new RectF(plate.left+U*1.6f,plateTop+U*4.6f,plate.right-U*1.6f,plateTop+U*6.1f);
         p.setColor(0xAA000000);cv.drawRect(bar,p);
         p.setColor(t.hp/t.maxHp>0.35f?0xFF69F0AE:0xFFFF5252);
         cv.drawRect(bar.left,bar.top,bar.left+bar.width()*Math.max(0,t.hp/t.maxHp),bar.bottom,p);
-        text(cv,"▸ "+tw.name,cx,plateTop+U*9.6f,2.6f,tw.color,Paint.Align.CENTER,true);
+        text(cv,"▸ "+tw.name,plateCx,plateTop+U*9.6f,2.6f,tw.color,Paint.Align.CENTER,true);
         if(spectating&&targets.indexOf(t)==spectateIdx){
           p.setStyle(Paint.Style.STROKE);p.setColor(0xFFFFD740);p.setStrokeWidth(U*0.5f);
-          cv.drawOval(new RectF(cx-bw*1.5f,cy+bh*0.86f,cx+bw*1.5f,cy+bh*1.16f),p);
+          float[] sring=SceneLogic.ringRadii(bw/U,sc);
+          cv.drawOval(new RectF(cx-sring[0]*U*1.12f,feetY-sring[1]*U*1.3f,cx+sring[0]*U*1.12f,feetY+sring[1]*U*1.3f),p);
           p.setStyle(Paint.Style.FILL);}}
       if(!t.alive){p.setAlpha(255);cv.restore();}}
     void drawGun(Canvas cv){
@@ -3208,6 +3331,21 @@ public class MainActivity extends Activity implements SensorEventListener {
       boolean feedPerson=multi&&liveRoom.isLive();
       boolean personMode=lanPerson||feedPerson;
       drawCovers(cv,now,lanPerson);
+      // v2.7 label plates resolved together: below the top banner/score and
+      // never overlapping each other (Viper/Ghost overlapped the banner).
+      labelRects.clear();
+      {java.util.List<Target> labelled=new ArrayList<Target>();
+       java.util.List<float[]> rects=new ArrayList<float[]>();
+       for(Target t:targets)if(t.alive&&(!personMode||t.bot)){
+         float sc2=targetScale(t);
+         float cx2=viewpoint.viewX(t.x,t.depth)*W,cy2=viewpoint.viewY(t.y,t.depth)*H;
+         float bw2=U*8.5f*sc2,bh2=U*21f*sc2;
+         float pw=Math.max(bw2*2.3f,U*17f),ph=U*10.5f;
+         labelled.add(t);rects.add(new float[]{cx2-pw/2,cy2-bh2*0.98f-ph,pw,ph});}
+       float bannerBottom=spectating?H*0.185f:H*0.108f;
+       float[][] placed=SceneLogic.placeLabels(
+         rects.toArray(new float[rects.size()][]),bannerBottom,W,H*0.76f);
+       for(int i=0;i<labelled.size();i++)labelRects.put(labelled.get(i),placed[i]);}
       for(Target t:targets)if(!personMode||t.bot)drawTarget(cv,t);
       if(now<decoyUntil){ // decoy hologram of you
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(U*0.5f);p.setColor(ACCENTS[accentIdx]);

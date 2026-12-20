@@ -310,3 +310,14 @@ realistic cover objects, spectator clearly labelled with FIRE replaced by JOIN F
 camera-switch controls (no dead FIRE), bots genuinely damage/kill/respawn each other,
 normal practice shooting hits and kills verified by tests, no distorted/overlapping
 banner text. Ship v2.6.0 same key, only latest; publish, delete previous.
+
+## v2.7 fix 2026-12-20 (Shahriar screenshot v2.6 spectator, landscape)
+Camera image rotated 90° (ground vertical, trees sideways) and stretched/long in
+landscape — sensor-orientation transform wrong. Bots are blue stick figures, weapon
+sprites float detached from hands, name/HP labels overlap top banner, ground rings
+oversized/misplaced, cover floats, JOIN FIGHT ring overlaps button. Fix: correct
+camera rotation for landscape/portrait (sensor orientation + display rotation),
+true aspect no stretch, detailed solid hologram soldier (not stick figure), weapon
+attached in hands, labels clear of banner/each other, ground-anchored perspective
+scaling for bots/cover/rings, clean HUD. Test orientation math all rotations.
+Ship v2.7.0 same key, only latest; publish, delete v2.6.0.

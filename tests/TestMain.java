@@ -1139,6 +1139,62 @@ public class TestMain{
       &&!LiveRoomLogic.allowedForMode("online",false,true));
     check("v26 peer timeout",BotLogic.peerTimedOut(1000,1000+BotLogic.PEER_TIMEOUT_MS+1,true)
       &&!BotLogic.peerTimedOut(1000,5000,true)&&!BotLogic.peerTimedOut(0,999999,true));
+    // ---- v2.7 camera orientation: all display rotations x sensor/front/back ----
+    check("v27 rotation table sane",SceneLogic.rotationTableSane());
+    int[] back90={0,-90,180,90};
+    for(int d=0;d<4;d++)check("v27 back sensor90 display"+d,
+      SceneLogic.previewRotationDeg(90,d)==back90[d]);
+    int[] front270={180,90,0,-90};
+    for(int d=0;d<4;d++)check("v27 front sensor270 display"+d,
+      SceneLogic.previewRotationDeg(270,d)==front270[d]);
+    for(int sensor:new int[]{0,90,180,270})for(int d=0;d<4;d++){
+      int r27=SceneLogic.previewRotationDeg(sensor,d);
+      check("v27 rot multiple90 s"+sensor+" d"+d,r27%90==0&&r27>-180&&r27<=180);}
+    check("v27 swap aspect",SceneLogic.swapBufferAspect(90)&&SceneLogic.swapBufferAspect(270)
+      &&!SceneLogic.swapBufferAspect(0)&&!SceneLogic.swapBufferAspect(180));
+    check("v27 mirror front only",SceneLogic.mirrorPreview(true)&&!SceneLogic.mirrorPreview(false));
+    // landscape phone (ROTATION_90) back camera must rotate, not stay 0 (v2.6 bug)
+    check("v27 landscape rotates",SceneLogic.previewRotationDeg(90,1)!=0
+      &&SceneLogic.previewRotationDeg(90,3)!=0);
+    // ---- v2.7 ground plane: monotonic, cover/bots/rings share it ----
+    float prevY=2f;boolean mono=true;
+    for(float dep=3f;dep<=30f;dep+=1.5f){float gy=SceneLogic.groundY(dep);
+      if(gy>=prevY)mono=false;prevY=gy;}
+    check("v27 groundY monotonic toward horizon",mono
+      &&SceneLogic.groundY(30f)>SceneLogic.HORIZON
+      &&SceneLogic.groundY(3f)<0.95f);
+    check("v27 cover bottom on ground",SceneLogic.coverBottomY(7f)==SceneLogic.groundY(7f)
+      &&SceneLogic.coverHeightU(5f)>SceneLogic.coverHeightU(12f)
+      &&SceneLogic.coverWidthU(5f)>SceneLogic.coverWidthU(12f));
+    float[] ring27=SceneLogic.ringRadii(8.5f,1f);
+    check("v27 ring feet-sized flat ellipse",ring27[0]<=8.5f&&ring27[1]<ring27[0]*0.3f&&ring27[0]>2f);
+    check("v27 ground scale nearer bigger",SceneLogic.groundScale(5f)>SceneLogic.groundScale(14f)
+      &&SceneLogic.groundScale(14f)>=0.45f);
+    // ---- v2.7 weapon in hands ----
+    check("v27 weapon lengths by family",
+      SceneLogic.weaponLengthU("SNIPERS",8.5f)>SceneLogic.weaponLengthU("RIFLES",8.5f)
+      &&SceneLogic.weaponLengthU("RIFLES",8.5f)>SceneLogic.weaponLengthU("PISTOLS",8.5f)
+      &&SceneLogic.weaponLengthU("THROWABLES",8.5f)<SceneLogic.weaponLengthU("PISTOLS",8.5f));
+    float[] grip27=SceneLogic.gripOffsetU(8.5f,21f);
+    check("v27 grip at chest",Math.abs(grip27[0])<8.5f*0.5f&&grip27[1]<0&&grip27[1]>-21f*0.5f);
+    // ---- v2.7 labels never overlap banner/each other ----
+    float[][] labIn={{100,10,300,80},{220,30,300,80},{900,5,300,80},{1500,900,300,80}};
+    float[][] labOut=SceneLogic.placeLabels(labIn,170f,2000f,900f);
+    boolean labOk=true;
+    for(int i=0;i<labOut.length;i++){
+      if(labOut[i][1]<170f)labOk=false;
+      if(labOut[i][0]<0||labOut[i][0]+labOut[i][2]>2000f)labOk=false;
+      if(labOut[i][1]+labOut[i][3]>900f)labOk=false;
+      for(int j=i+1;j<labOut.length;j++)
+        if(SceneLogic.overlap(labOut[i],labOut[j]))labOk=false;}
+    check("v27 labels banner+overlap safe",labOk);
+    float[][] labSame=new float[6][];
+    for(int i=0;i<6;i++)labSame[i]=new float[]{800,200,300,80};
+    float[][] labSameOut=SceneLogic.placeLabels(labSame,170f,2000f,900f);
+    boolean sameOk=true;
+    for(int i=0;i<6;i++)for(int j=i+1;j<6;j++)
+      if(SceneLogic.overlap(labSameOut[i],labSameOut[j]))sameOk=false;
+    check("v27 six stacked labels resolved",sameOk);
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

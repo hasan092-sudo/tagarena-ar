@@ -16,6 +16,18 @@ direct connection. Nothing is stored on a server.
 - **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
   no-internet state with retry instead of hanging.
 
+## What's new in v2.7.0 — landscape camera upright, real soldier
+- **Camera upright in landscape:** preview rotation now uses the sensor
+  orientation + display rotation (front mirrored), true aspect, no stretch —
+  the room no longer appears rotated 90 degrees or long/stretched.
+- **Detailed hologram soldier:** helmet/visor, armoured torso, arms bent to
+  the weapon, legs/boots — not a stick figure. Weapon gripped in the hands
+  at category scale, muzzle flash at the tip.
+- **One ground plane:** bots, cover, rings and pickups share perspective
+  ground anchoring; rings sized to the feet, cover sits on the ground.
+- **Labels clear:** name/HP/weapon plates are resolved together below the
+  top banner and never overlap each other.
+
 ## What's new in v2.6.0 — camera, bots and spectator fixed
 - **Real room, natural colour:** widest back camera chosen (no telephoto zoom),
   preview aspect matched to your screen, no stretch, tint only in Night Mode.

@@ -1,3 +1,67 @@
+# TagArena AR v2.7.0 — Build Report (2026-12-20)
+
+APK: `TagArenaAR-v2.7.apk` — 15,811,630 bytes (~15.1 MB), package
+`com.shahriar.tagarena`, version 2.7.0 (code 12), min Android 8.0 (API 26),
+target API 34, landscape.
+SHA-256: `8f2201f033b12be721edd4c15aef8cc8aea1628c88db021b46cc9b0448b39e47`.
+Same signing certificate as v1.0–v2.6.0 (SHA-256 `b0fa828b…a6e5e`, verified
+identical on v2.6.0/v2.7.0 APKs; v2+v3 schemes verify) — installs over v2.6.0
+keeping data. Keystore/password local only, never uploaded/printed. NOT
+uploaded to GitHub by the builder — parent publishes v2.7.0 and deletes
+v2.6.0. Old APK/intermediates deleted; only the v2.7 APK is kept.
+
+## Shahriar's v2.6 landscape screenshot — root causes + fixes
+1. **Camera rotated 90 degrees + stretched/long in landscape.** Root cause:
+   `configurePreviewTransform()` only centre-crop SCALED the TextureView and
+   never rotated for sensor orientation + display rotation. Fix: full
+   Camera2 transform (`SceneLogic.previewRotationDeg/swapBufferAspect/
+   mirrorPreview`): swapped bufferRect for sideways sensors, aspect-fill
+   scale (true aspect, no stretch), postRotate by sensor+display rotation,
+   front camera mirrored; applied to back preview and front PiP. Live-room
+   WebRTC feed already carries rotation metadata + SCALE_ASPECT_FILL.
+2. **Blue stick-figure bots, weapon floating detached.** Root cause: the
+   enemy sprite sheet art is a stick figure and the held-weapon sprite was
+   drawn large beside the body. Fix: detailed vector hologram soldier
+   (helmet/visor, armoured vest/plates/belt/pouches, shoulder pads, arms
+   bent to the grip, thigh/shin legs, knee pads, boots; walk swing, shooting
+   lean, hit flash, slowed, death fall), weapon gripped at the chest anchor
+   with category length (`SceneLogic.weaponLengthU/gripOffsetU`), hands drawn
+   over the grip, muzzle flash at the tip, reload tilt.
+3. **Floating cover, huge misplaced rings, ring over JOIN FIGHT.** Root
+   cause: bots/cover/rings each used unrelated y/scale. Fix: one perspective
+   ground plane (`SceneLogic.groundY/groundScale`): cover bottom sits on
+   groundY(depth) sized by groundScale, soldier feet + shadow + ring share
+   the contact point, ring radii sized to the feet (flat ellipse).
+4. **Viper/Ghost labels overlapping the top banner.** Root cause: plates were
+   placed per-target with no banner/overlap resolution. Fix: all plates
+   resolved together each frame (`SceneLogic.placeLabels`): clamped on
+   screen, below the score/spectator banner, pushed apart so they never
+   overlap each other; spectator HUD otherwise unchanged (JOIN FIGHT /
+   NEXT CAMERA working, no dead FIRE).
+
+## Tests
+`./build.sh` — **4,824 JVM checks pass, 0 fail** (was 4,788; +36 v2.7:
+rotation table all 4 display rotations x sensor 0/90/180/270 + front/back
+tables, swap/mirror, ground-plane monotonicity/anchoring, ring size, weapon
+length/grip, label banner/overlap resolution incl. six stacked plates).
+No-dead-options audit: 189 actions, none missing. Overlap audits pass.
+
+## Skills (named proof)
+Applied: `gamedev-camera-systems`, `gamedev-game-visuals`,
+`gamedev-game-ui-ux`, `ui-ux-pro-max`, `ui_design_impeccable`,
+`mobile-design-android`, `android-emulator-testing`,
+`android_app_release_acceptance_gate`. No download needed.
+
+## Honest untested (Shahriar's phone verdict needed)
+Landscape camera upright/true aspect on his iQOO Neo10 (both landscape
+directions), front PiP mirror/orientation, soldier look/animation, weapon
+grip per category, ground anchoring vs his real room, label placement with
+many bots, live-room feed orientation on two phones, FPS/battery. JVM tests
+prove the transform/geometry logic only — not claimed fixed until he
+confirms on his phone.
+
+---
+
 # TagArena AR v2.6.0 — Build Report (2026-12-20)
 
 APK: `TagArenaAR-v2.6.apk` — 15,807,534 bytes (~15.1 MB), package

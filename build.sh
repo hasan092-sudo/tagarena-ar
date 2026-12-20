@@ -10,7 +10,7 @@ rm -rf build && mkdir -p build/classes build/dex build/res
 echo "== unit tests =="
 javac -encoding UTF-8 -cp libs/zxing-core.jar -d build/test-classes src/com/shahriar/tagarena/Weapons.java src/com/shahriar/tagarena/GameLogic.java \
   src/com/shahriar/tagarena/UiLayout.java src/com/shahriar/tagarena/HudLayout.java \
-  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java src/com/shahriar/tagarena/SocialSync.java src/com/shahriar/tagarena/QrCode.java src/com/shahriar/tagarena/MatchLobby.java src/com/shahriar/tagarena/CameraLogic.java src/com/shahriar/tagarena/LiveRoomLogic.java src/com/shahriar/tagarena/BatteryLogic.java src/com/shahriar/tagarena/SurroundLogic.java src/com/shahriar/tagarena/ViewpointLogic.java src/com/shahriar/tagarena/VisibleLogic.java src/com/shahriar/tagarena/AnimLogic.java src/com/shahriar/tagarena/WeaponRealism.java src/com/shahriar/tagarena/BotLogic.java tests/TestMain.java
+  src/com/shahriar/tagarena/PublicLobby.java src/com/shahriar/tagarena/NightMode.java src/com/shahriar/tagarena/NetPeer.java src/com/shahriar/tagarena/ProfileSocial.java src/com/shahriar/tagarena/UpdateLogic.java src/com/shahriar/tagarena/SocialSync.java src/com/shahriar/tagarena/QrCode.java src/com/shahriar/tagarena/MatchLobby.java src/com/shahriar/tagarena/CameraLogic.java src/com/shahriar/tagarena/LiveRoomLogic.java src/com/shahriar/tagarena/BatteryLogic.java src/com/shahriar/tagarena/SurroundLogic.java src/com/shahriar/tagarena/ViewpointLogic.java src/com/shahriar/tagarena/VisibleLogic.java src/com/shahriar/tagarena/AnimLogic.java src/com/shahriar/tagarena/WeaponRealism.java src/com/shahriar/tagarena/BotLogic.java src/com/shahriar/tagarena/SceneLogic.java tests/TestMain.java
 java -cp build/test-classes:libs/zxing-core.jar com.shahriar.tagarena.TestMain | tee build/test-output.txt
 echo "== no-dead-options: every UiLayout action handled in MainActivity =="
 python3 - <<'PY'
@@ -33,7 +33,7 @@ javac -encoding UTF-8 -source 8 -target 8 -cp "$AJAR:build/webrtc/classes.jar:li
 $BT/d8 --min-api 26 --lib "$AJAR" --output build/dex build/classes/com/shahriar/tagarena/*.class build/webrtc/classes.jar libs/zxing-core.jar
 $BT/aapt2 compile --dir res -o build/res.zip
 $BT/aapt2 link -o build/unsigned.apk -I "$AJAR" --manifest AndroidManifest.xml -A assets build/res.zip \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 11 --version-name 2.6.0
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 12 --version-name 2.7.0
 cd build/dex && zip -q ../unsigned.apk classes*.dex && cd ../..
 mkdir -p build/lib/arm64-v8a build/lib/armeabi-v7a
 cp build/webrtc/jni/arm64-v8a/*.so build/lib/arm64-v8a/
@@ -49,8 +49,8 @@ if [ ! -f tagarena.keystore ]; then
 fi
 PASS=$(cat .keystore-pass)
 $BT/apksigner sign --ks tagarena.keystore --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out TagArenaAR-v2.6.apk build/aligned.apk
-$BT/apksigner verify --verbose TagArenaAR-v2.6.apk | head -5
+  --out TagArenaAR-v2.7.apk build/aligned.apk
+$BT/apksigner verify --verbose TagArenaAR-v2.7.apk | head -5
 cp build/test-output.txt test-output.txt
 rm -rf build
-ls -lh TagArenaAR-v2.6.apk
+ls -lh TagArenaAR-v2.7.apk
