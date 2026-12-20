@@ -16,6 +16,16 @@ direct connection. Nothing is stored on a server.
 - **Friend Online Far + Auto Public — ONLINE:** internet required; the game shows a clear
   no-internet state with retry instead of hanging.
 
+## What's new in v2.7.1 — update loop + mic fix
+- **No more update loop:** the version shown everywhere is read from the
+  installed package itself; if you already have the latest version the game
+  says so and never asks to update again.
+- **Mic fixed end-to-end:** permission granted after joining now adds the mic
+  and renegotiates (before it stayed dead), echo cancellation + noise
+  suppression + auto gain, loudspeaker routing (headset wins), opponent voice
+  plays at full volume, truthful MIC LIVE + speaking indicators, and a
+  **MIC TEST** with level meter in Settings > More Options.
+
 ## What's new in v2.7.0 — landscape camera upright, real soldier
 - **Camera upright in landscape:** preview rotation now uses the sensor
   orientation + display rotation (front mirrored), true aspect, no stretch —

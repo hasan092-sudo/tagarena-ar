@@ -157,7 +157,7 @@ public final class UiLayout {
     new Btn("set_night_mode","NIGHT VISION",.08f,.616f,.40f,.058f),
     new Btn("set_night_red","DIM RED HUD",.52f,.616f,.40f,.058f),
     new Btn("set_torch","TORCH / FLASHLIGHT",.08f,.684f,.40f,.058f),
-    new Btn("hud_editor","HUD LAYOUT EDITOR",.52f,.684f,.40f,.058f),
+    new Btn("mic_test","MIC TEST (VOICE CHAT)",.52f,.684f,.40f,.058f),
     new Btn("set_walk","WALK-AROUND VIEWPOINT",.08f,.752f,.40f,.058f),
     new Btn("set_walk_sens","WALK SENSITIVITY",.52f,.752f,.40f,.058f),
     new Btn("back_settings","<< BACK",.27f,.828f,.46f,.065f));}

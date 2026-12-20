@@ -5,7 +5,17 @@ import java.util.regex.*;
     The update itself is the full signed APK installed over the old version by Android,
     which preserves profile/settings/friends/stats. No fake delta patching is claimed. */
 public final class UpdateLogic{
-  public static final String CURRENT_VERSION="2.5.1";
+  /** v2.7.1: NO hardcoded current version. The installed package
+      (PackageInfo.versionName/versionCode) is the single source of truth;
+      this fallback is only for the impossible case PackageInfo fails. */
+  public static final String FALLBACK_VERSION="2.7.1";
+  public enum Decision{UPDATE_AVAILABLE,ALREADY_LATEST}
+  /** installed >= latest => ALREADY_LATEST, never re-prompt (update-loop fix). */
+  public static Decision decide(String latest,String installed){
+    return isNewer(latest,installed)?Decision.UPDATE_AVAILABLE:Decision.ALREADY_LATEST;}
+  public static final long CACHE_TTL_MS=6L*60*60*1000;
+  public static boolean cacheFresh(long cachedAt,long now){
+    return cachedAt>0&&now>=cachedAt&&(now-cachedAt)<CACHE_TTL_MS;}
   public static final String LATEST_API="https://api.github.com/repos/hasan092-sudo/tagarena-ar/releases/latest";
   public static final String RELEASES_PAGE="https://github.com/hasan092-sudo/tagarena-ar/releases";
   public static final class Release{

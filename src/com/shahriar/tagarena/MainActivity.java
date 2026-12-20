@@ -22,6 +22,13 @@ public class MainActivity extends Activity implements SensorEventListener {
   // update check
   String updateStatus="Tap CHECK FOR UPDATE to see if a newer version is on GitHub.";UpdateLogic.Release pendingRelease=null;
   boolean updateBusy=false;int updateProgress=-1;String updatePhase="";
+  // v2.7.1 single source of truth: installed package version (never hardcoded)
+  String appVersion=UpdateLogic.FALLBACK_VERSION; long appVersionCode=0;
+  void readInstalledVersion(){try{
+      android.content.pm.PackageInfo pi=getPackageManager().getPackageInfo(getPackageName(),0);
+      if(pi.versionName!=null&&pi.versionName.length()>0)appVersion=pi.versionName;
+      appVersionCode=android.os.Build.VERSION.SDK_INT>=28?pi.getLongVersionCode():pi.versionCode;
+    }catch(Exception e){}}
   // picker sheet (tap-to-change selectors for every option)
   String pickerKey=null,pickerTitle="";String[] pickerOptions=new String[0];int pickerSelected=0;long pickerOpenedAt=0;
   int matchShots=0,matchHits=0;Map<String,Integer> matchKillsByWeapon=new HashMap<String,Integer>(); float sensitivity=1f; boolean fireRight=true,soundOn=true,vibrateOn=true,shakeOn=true,gyroOn=false,personDetect=true;
@@ -66,6 +73,25 @@ public class MainActivity extends Activity implements SensorEventListener {
   long remoteMuzzleAt=0,remoteSwitchAt=0,shieldDeployAt=0,throwAt=0,switchAt=0,deathAt=0;
   int remoteEmote=-1; long remoteEmoteAt=0; int myEmote=-1; long myEmoteAt=0;
   boolean voiceOn=false,micLive=false; long lastShotSyncAt=0,lastKillcamAt=0;
+  // v2.7.1 voice: truthful state + speaking levels + settings mic test
+  volatile float micLevel=0,peerLevel=0; boolean voiceFailed=false;
+  volatile boolean micTestOn=false,micTestPending=false; volatile float micTestLevel=0;
+  volatile String micTestResult=""; Thread micTestThread=null;
+  VoiceLogic.State voiceState(){
+    boolean perm=checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+      ==PackageManager.PERMISSION_GRANTED;
+    return VoiceLogic.state(voiceOn,perm,
+      videoCall!=null&&videoCall.micAvailable,
+      videoCall!=null&&videoCall.micOn,
+      videoCall!=null&&videoCall.iceConnected,voiceFailed);}
+  void applyVoiceRouting(boolean on){try{
+      AudioManager am=(AudioManager)getSystemService(AUDIO_SERVICE);if(am==null)return;
+      if(on){am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        boolean wired=am.isWiredHeadsetOn();
+        boolean bt=am.isBluetoothScoAvailableOffCall()&&am.isBluetoothScoOn();
+        am.setSpeakerphoneOn(VoiceLogic.useSpeaker(wired,bt));}
+      else{am.setSpeakerphoneOn(false);am.setMode(AudioManager.MODE_NORMAL);}
+    }catch(Exception e){}}
   VisibleLogic.Killcam killcam=new VisibleLogic.Killcam(); boolean killcamOpen=false;
   boolean spectating=false; long qrScanStartedAt=0; float adsBlend=0;
   int spectateIdx=0; long lastPeerMsgAt=0; boolean peerTimeoutWarned=false; int previewW=1280,previewH=720; float camFovDeg=0;
@@ -116,6 +142,7 @@ public class MainActivity extends Activity implements SensorEventListener {
   List<BtnPx> buttons=new ArrayList<BtnPx>();
 
   protected void onCreate(Bundle b){super.onCreate(b);
+    readInstalledVersion(); // v2.7.1 before any UI shows a version
     prefs=getSharedPreferences("tagarena",MODE_PRIVATE);
     playerId=prefs.getString("playerId","");
     if(!ProfileSocial.validId(playerId)){playerId=ProfileSocial.newPlayerId(new Random());prefs.edit().putString("playerId",playerId).apply();}
@@ -200,8 +227,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     ui.postDelayed(new Runnable(){public void run(){frame();ui.postDelayed(this,16);}},16);
   }
   public void onRequestPermissionsResult(int rc,String[] p,int[] g){super.onRequestPermissionsResult(rc,p,g);
-    if(rc==11){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)toggleVoice();
-      else toast("Microphone denied — voice chat stays off");}
+    if(rc==11){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){
+        if(micTestPending){micTestPending=false;startMicTest();}
+        else if(!voiceOn)toggleVoice(); // granted -> mic turns on by itself
+        else if(videoCall!=null)videoCall.ensureMic(true);}
+      else{voiceFailed=false;toast("Microphone denied — voice chat stays off. Allow mic in Android Settings to use it.");}}
     if(rc==7){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)maybeStartCamera();
       else{cameraDenied=true;cameraError="permission denied";toast("Camera denied — tap RETRY CAMERA in the lobby/game and allow it for real-room AR.");}}}
   String tr(String en){if(!bangla)return en;
@@ -640,6 +670,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(videoCall!=null){liveRoom.failed(reason);stopLiveRoom(false);
           toast("Live room failed: "+reason+" — hologram mode. MORE > LIVE ROOM retries.");}}});}
       public void onPersonRatio(float skin,float head){feedSkin=skin;feedHead=head;}
+      public void onMicLevel(float level){micLevel=VoiceLogic.smooth(micLevel,level);}
+      public void onPeerLevel(float level){peerLevel=VoiceLogic.smooth(peerLevel,level);}
     });
     videoCall=vc;
     try{rootRef.addView(vc.remoteRenderer,1,new FrameLayout.LayoutParams(-1,-1));
@@ -664,7 +696,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         rootRef.removeView(videoCall.remoteFrontRenderer);}catch(Exception e){}
       videoCall.close();videoCall=null;}
     if(inMatch&&screen==Screen.GAME)maybeStartFrontPreview();
-    feedSkin=0;feedHead=0;pendingRtc.clear();micLive=false;
+    feedSkin=0;feedHead=0;pendingRtc.clear();micLive=false;micLevel=0;peerLevel=0;applyVoiceRouting(false);
     if(resetConsent){liveRoom.myConsent=false;liveRoom.peerConsent=false;liveRoom.state=LiveRoomLogic.State.OFF;}
     if(screen==Screen.GAME||screen==Screen.LOBBY)maybeStartCamera();}
   void applyFeedPan(){
@@ -974,15 +1006,58 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
           !=PackageManager.PERMISSION_GRANTED){
         requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},11);
-        toast("Allow microphone for voice chat, then tap VOICE again");return;}
-      voiceOn=true;
-      if(videoCall!=null&&videoCall.setMic(true)){micLive=true;
-        toast("Voice chat ON — your mic is LIVE to "+peerDisplay());}
-      else toast(liveRoom.isLive()?"Voice needs live room restart: toggle LIVE ROOM off/on"
-        :"Voice ON — mic goes live when Live Room connects (both must allow camera)");
-    }else{voiceOn=false;micLive=false;
+        toast("Allow microphone — voice turns on by itself after you allow it");return;}
+      voiceOn=true;voiceFailed=false;applyVoiceRouting(true);
+      if(videoCall!=null){
+        if(videoCall.ensureMic(true))
+          toast(videoCall.iceConnected?"Voice chat ON — your mic is LIVE to "+peerDisplay()
+            :"Voice ON — mic goes live as the call connects");
+        else{voiceFailed=true;
+          toast("Mic could not start on this phone — tap VOICE to retry, or test it in SETTINGS > MORE OPTIONS > MIC TEST");}}
+      else toast("Voice ON — mic goes live when Live Room connects (both must allow camera)");
+    }else{voiceOn=false;micLive=false;micLevel=0;applyVoiceRouting(false);
       if(videoCall!=null)videoCall.setMic(false);
       toast("Voice chat OFF — mic muted");}}
+  void toggleMicTest(){
+    if(micTestOn){stopMicTest("Mic test stopped.");return;}
+    if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+        !=PackageManager.PERMISSION_GRANTED){
+      micTestPending=true;
+      requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},11);
+      toast("Allow microphone to test it");return;}
+    startMicTest();}
+  void startMicTest(){
+    stopMicTest(null);micTestOn=true;micTestLevel=0;
+    micTestResult="Listening 5s — speak now…";
+    micTestThread=new Thread(new Runnable(){public void run(){
+      AudioRecord rec=null;float peak=0;
+      try{int rate=16000;
+        int min=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,
+          AudioFormat.ENCODING_PCM_16BIT);
+        rec=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,rate,
+          AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,4096));
+        if(rec.getState()!=AudioRecord.STATE_INITIALIZED)
+          throw new IllegalStateException("mic busy or unavailable");
+        rec.startRecording();
+        byte[] buf=new byte[2048];long end=System.currentTimeMillis()+5000;
+        while(micTestOn&&System.currentTimeMillis()<end){
+          int n=rec.read(buf,0,buf.length);
+          if(n>0){float lv=VoiceLogic.rmsLevel(buf,n);
+            micTestLevel=VoiceLogic.smooth(micTestLevel,lv);
+            if(lv>peak)peak=lv;}
+          else Thread.sleep(20);}
+        micTestResult=!micTestOn?"Mic test stopped."
+          :peak>0.16f?"Mic works ✓ — your voice was heard clearly."
+          :peak>0.05f?"Mic hears a little — speak closer / check mic hole."
+          :"No voice heard ✗ — check mic permission and that nothing covers the mic.";
+      }catch(final Exception e){
+        micTestResult="Mic test failed: "+e.getMessage()+" — tap MIC TEST to retry.";
+      }finally{micTestOn=false;micTestLevel=0;
+        try{if(rec!=null){rec.stop();rec.release();}}catch(Exception e){}}}});
+    micTestThread.start();}
+  void stopMicTest(String msg){
+    micTestOn=false;
+    if(msg!=null)micTestResult=msg;}
   void syncShot(long now){if(multi&&net!=null&&now-lastShotSyncAt>=90){
       lastShotSyncAt=now;net.send("SHOT|"+curWeapon);}}
   void throwGrenade(){throwAt=System.currentTimeMillis();
@@ -1043,7 +1118,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     SoundFx.play(soundOn,"pickup");vibrate(60);burst(pickupX,pickupY,0xFFFFD740,18,0.3f);pendingPickup=null;pendingSince=0;}
 
   // ---------- Frame update ----------
-  void frame(){long now=System.currentTimeMillis();float dt=Math.min(0.05f,(now-lastFrame)/1000f);lastFrame=now;
+  void frame(){long now=System.currentTimeMillis();
+    micLive=VoiceLogic.micLive(voiceState()); // v2.7.1 indicator never lies
+    micLevel=VoiceLogic.smooth(micLevel,micLive?micLevel:0);
+    peerLevel=VoiceLogic.smooth(peerLevel,peerLevel*0.9f);float dt=Math.min(0.05f,(now-lastFrame)/1000f);lastFrame=now;
     fpsCount++;if(now-fpsAt>=1000){fpsShown=fpsCount;fpsCount=0;fpsAt=now;}
     if(screen==Screen.SPLASH&&now-splashAt>1200)screen=nameSet?Screen.MENU:Screen.NAME_SETUP;
     if(screen!=lastScreen){lastScreen=screen;screenChangedAt=now;
@@ -1749,7 +1827,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         HttpURLConnection c=(HttpURLConnection)new URL(UpdateLogic.LATEST_API).openConnection();
         c.setConnectTimeout(10000);c.setReadTimeout(15000);
         c.setRequestProperty("Accept","application/vnd.github+json");
-        c.setRequestProperty("User-Agent","TagArenaAR/"+UpdateLogic.CURRENT_VERSION);
+        c.setRequestProperty("User-Agent","TagArenaAR/"+appVersion);
         int code=c.getResponseCode();
         if(code!=200)throw new IOException("GitHub answered HTTP "+code);
         BufferedReader br=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
@@ -1759,11 +1837,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         ui.post(new Runnable(){public void run(){updateBusy=false;updatePhase="";
           if(rel==null){pendingRelease=null;
             updateStatus="GitHub reply had no downloadable APK. Try again later, or open:\n"+UpdateLogic.RELEASES_PAGE;}
-          else if(UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION)){pendingRelease=rel;
-            updateStatus="Update available: v"+rel.version()+"  (you have v"+UpdateLogic.CURRENT_VERSION+")\n"
+          else if(UpdateLogic.decide(rel.version(),appVersion)==UpdateLogic.Decision.UPDATE_AVAILABLE){pendingRelease=rel;
+            updateStatus="Update available: v"+rel.version()+"  (you have v"+appVersion+")\n"
               +"Tap DOWNLOAD + INSTALL UPDATE. Your profile, friends, settings and stats stay safe.";}
           else{pendingRelease=null;
-            updateStatus="You are on the latest version ✓  (v"+UpdateLogic.CURRENT_VERSION+")";}}});
+            updateStatus="You have the latest version ✓  (v"+appVersion+") — no update needed.";}}});
       }catch(final Exception e){
         ui.post(new Runnable(){public void run(){updateBusy=false;updatePhase="";pendingRelease=null;
           updateStatus="Update check failed: "+e.getMessage()+"\nCheck internet and tap CHECK FOR UPDATE to retry.";}});}
@@ -1785,7 +1863,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       try{
         HttpURLConnection c=(HttpURLConnection)new URL(rel.apkUrl).openConnection();
         c.setConnectTimeout(15000);c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent","TagArenaAR/"+UpdateLogic.CURRENT_VERSION);
+        c.setRequestProperty("User-Agent","TagArenaAR/"+appVersion);
         c.setInstanceFollowRedirects(true);
         int code=c.getResponseCode();if(code!=200)throw new IOException("Download HTTP "+code);
         long total=c.getContentLengthLong();if(total<=0)total=rel.apkSize;
@@ -2008,6 +2086,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(multi&&net!=null)net.send("EMOTE|"+myEmote);
       addFeed(playerName+": "+VisibleLogic.emoteText(myEmote));}
     else if(a.equals("voice"))toggleVoice();
+    else if(a.equals("mic_test"))toggleMicTest();
     else if(a.equals("qr_scan")){screen=Screen.QR_SCAN;qrScanStartedAt=System.currentTimeMillis();
       requestCamera();maybeStartCamera();
       toast("Point camera at a friend's profile QR code");}
@@ -2231,7 +2310,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if(b.action.equals("set_sensitivity"))label="AIM SENSITIVITY:  "+String.format(Locale.US,"%.1f",sensitivity)+"   ›";
         if(b.action.equals("profile_avatar_icon"))label="AVATAR ICON:  "+ProfileSocial.AVATAR_ICONS[avatarIcon]+"   ›";
         if(b.action.equals("profile_avatar_color"))label="AVATAR COLOUR:  "+ProfileSocial.AVATAR_COLOR_NAMES[avatarColor]+"   ›";
-        if(b.action.equals("update_check"))label=b.w<0.2f?"UPDATE v"+UpdateLogic.CURRENT_VERSION:"CHECK FOR UPDATE  (v"+UpdateLogic.CURRENT_VERSION+")";
+        if(b.action.equals("update_check"))label=b.w<0.2f?"UPDATE v"+appVersion:"CHECK FOR UPDATE  (v"+appVersion+")";
         if(b.action.equals("slot_primary"))label="PRIMARY: "+Weapons.ALL.get(primaryIdx).name;
         if(b.action.equals("slot_secondary"))label="SECONDARY: "+Weapons.ALL.get(secondaryIdx).name;
         if(b.action.equals("set_language"))label="LANGUAGE: "+(bangla?"বাংলা":"English");
@@ -2466,7 +2545,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     void drawUpdate(Canvas cv){
       header(cv,"UPDATE","In-game update from GitHub — profile, friends and settings stay safe");
       drawLogo(cv,W/2,H*0.27f,U*7.5f,1f);
-      text(cv,"TagArena AR  v"+UpdateLogic.CURRENT_VERSION,W/2,H*0.415f,5f,0xFFFFFFFF,Paint.Align.CENTER,true);
+      text(cv,"TagArena AR  v"+appVersion,W/2,H*0.415f,5f,0xFFFFFFFF,Paint.Align.CENTER,true);
       if(pendingRelease!=null)
         text(cv,"NEW VERSION  v"+pendingRelease.version()+"  AVAILABLE",W/2,H*0.465f,4f,0xFF69F0AE,Paint.Align.CENTER,true);
       float y=H*0.515f;
@@ -2580,7 +2659,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       RectF bar=new RectF(W*0.36f,H*0.845f,W*0.64f,H*0.862f);
       panel(cv,bar,0xAA0B1C2A,0xFF00B8D4);p.setColor(0xFF00E5FF);
       cv.drawRect(bar.left,bar.top,bar.left+bar.width()*Math.min(1f,(now-splashAt)/1200f),bar.bottom,p);
-      text(cv,"v"+UpdateLogic.CURRENT_VERSION,W/2,H*0.91f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
+      text(cv,"v"+appVersion,W/2,H*0.91f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);}
     void drawMenu(Canvas cv){
       long now=System.currentTimeMillis();
       float bob=(float)Math.sin(now/650.0)*U*0.35f;
@@ -2607,7 +2686,7 @@ public class MainActivity extends Activity implements SensorEventListener {
       text(cv,Weapons.ALL.size()+" weapons • low-life cover finder • night vision • no database",
         W*0.687f,H*0.545f,2.8f,0xFFCFD8DC,Paint.Align.CENTER,false);
       text(cv,"Clear your play space. Watch where you walk!",W*0.687f,H*0.60f,3f,0xFFFFCC80,Paint.Align.CENTER,true);
-      text(cv,"Engineered by Shahriar Hasan  •  v"+UpdateLogic.CURRENT_VERSION,W*0.687f,H*0.655f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
+      text(cv,"Engineered by Shahriar Hasan  •  v"+appVersion,W*0.687f,H*0.655f,2.6f,0xFF90A4AE,Paint.Align.CENTER,false);
       if(friends.size()>0)text(cv,friends.size()+" friend(s) saved — invite them from FRIENDS",
         W*0.687f,H*0.705f,2.8f,0xFF69F0AE,Paint.Align.CENTER,false);}
     void wrapText(Canvas cv,String str,float cx,float y,float size,int color,int maxChars){
@@ -2858,7 +2937,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         W/2,H*0.905f,2.7f,0xFF90A4AE,Paint.Align.CENTER,false);}
     void drawSettings2(Canvas cv){
       header(cv,"MORE OPTIONS","Tap any row to choose");
-      btns(cv,UiLayout.settings2(),null);}
+      btns(cv,UiLayout.settings2(),null);
+      if(micTestOn||micTestResult.length()>0){
+        float bx=W*0.52f,by=H*0.905f,bw=W*0.40f;
+        p.setColor(0xFF10233A);cv.drawRoundRect(new RectF(bx,by,bx+bw,by+H*0.022f),U,U,p);
+        p.setColor(micTestLevel>0.16f?0xFF69F0AE:0xFFFFD740);
+        cv.drawRoundRect(new RectF(bx,by,bx+bw*Math.min(1f,micTestLevel),by+H*0.022f),U,U,p);
+        text(cv,micTestResult,W*0.72f,H*0.955f,2.6f,0xFFFFCC80,Paint.Align.CENTER,false);}}
     void drawLoadout(Canvas cv){
       header(cv,"WEAPONS / LOADOUT",Weapons.ALL.size()+" weapons — every family and era. Pick PRIMARY, then SECONDARY.");
       btns(cv,UiLayout.loadoutSlots(),sel(loadoutSlot==0?"slot_primary":"slot_secondary"));
@@ -3413,7 +3498,10 @@ public class MainActivity extends Activity implements SensorEventListener {
       if(multi&&liveRoomAllowed()){
         if(liveRoom.isLive()){
           panel(cv,new RectF(mapX(0.025f),mapY(0.012f),mapX(0.295f),mapY(0.062f)),0xCC200505,0xFFFF5252);
-          text(cv,"● YOUR CAMERA IS LIVE → "+peerDisplay()+(micLive?"  •  ● MIC LIVE":""),mapX(0.038f),mapY(0.047f),2.5f,0xFFFFFFFF,Paint.Align.LEFT,true);
+          text(cv,"● YOUR CAMERA IS LIVE → "+peerDisplay()
+            +(micLive?("  •  ● MIC LIVE"+(VoiceLogic.speaking(micLevel)?" (speaking)":"")):"")
+            +(VoiceLogic.speaking(peerLevel)?"  •  🔊 "+peerDisplay()+" speaking":""),
+            mapX(0.038f),mapY(0.047f),2.5f,0xFFFFFFFF,Paint.Align.LEFT,true);
           text(cv,"LIVE: "+peerDisplay()+"'s real room — turn + WALK here to look around his room",
             W/2,mapY(0.225f),2.6f,0xFF69F0AE,Paint.Align.CENTER,true);
           text(cv,viewpoint.statusLine()+"  •  "+ViewpointLogic.SAFETY,
@@ -3589,7 +3677,7 @@ public class MainActivity extends Activity implements SensorEventListener {
           new RectF(mapX(0.560f),mapY(0.655f),mapX(0.725f),mapY(0.715f)),0xFF00B8D4,false);
         btn(cv,"emote","EMOTE: "+VisibleLogic.emoteText(myEmote<0?0:myEmote),
           new RectF(mapX(0.560f),mapY(0.725f),mapX(0.725f),mapY(0.785f)),0xFFFFD740,false);
-        btn(cv,"voice","VOICE: "+(micLive?"MIC LIVE":voiceOn?"ON (muted till live)":"OFF"),
+        btn(cv,"voice","VOICE: "+VoiceLogic.label(voiceState()),
           new RectF(mapX(0.735f),mapY(0.725f),mapX(0.905f),mapY(0.785f)),
           micLive?0xFFFF5252:0xFF00B8D4,voiceOn);}
       if(darkDetector.dark&&nightMode==NightMode.OFF&&!moreOpen)

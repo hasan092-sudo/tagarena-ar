@@ -16,6 +16,8 @@ public final class VideoCall {
     void onLive();                      // remote frames flowing
     void onFailed(String reason);
     void onPersonRatio(float skin,float head);
+    void onMicLevel(float level);   // my speaking level 0..1
+    void onPeerLevel(float level);  // opponent speaking level 0..1
   }
   private final Context ctx; private final Cb cb;
   private EglBase egl; private PeerConnectionFactory factory;
@@ -24,6 +26,8 @@ public final class VideoCall {
   private VideoTrack localTrack,remoteTrack,frontTrack,remoteFrontTrack;
   private AudioSource audioSource; private AudioTrack localAudio;
   public boolean micAvailable=false,micOn=false;
+  public volatile boolean iceConnected=false,remoteAudioOn=false;
+  private boolean initiator=false;
   private RtpSender backSender,frontSender;
   public final SurfaceViewRenderer remoteRenderer;
   public final SurfaceViewRenderer remoteFrontRenderer; // opponent's face PiP
@@ -63,7 +67,7 @@ public final class VideoCall {
   public boolean isLive(){return gotFrame&&!closed;}
 
   public void start(final boolean initiator,final boolean dual){start(initiator,dual,false,false);}
-  public void start(final boolean initiator,final boolean dual,
+  public void start(final boolean initiatorFlag,final boolean dual,
       final boolean micAllowed,final boolean micStartOn){
     try{
       PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions
@@ -72,8 +76,25 @@ public final class VideoCall {
       remoteRenderer.init(egl.getEglBaseContext(),null);
       remoteFrontRenderer.init(egl.getEglBaseContext(),null);
       localFrontRenderer.init(egl.getEglBaseContext(),null);
+      initiator=initiatorFlag;
+      // v2.7.1 mic: VOICE_COMMUNICATION source + hardware echo canceller /
+      // noise suppressor + level callbacks (was: defaults, no AEC/NS, silent)
+      org.webrtc.audio.JavaAudioDeviceModule adm=
+        org.webrtc.audio.JavaAudioDeviceModule.builder(ctx)
+        .setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+        .setUseHardwareAcousticEchoCanceler(true)
+        .setUseHardwareNoiseSuppressor(true)
+        .setSamplesReadyCallback(new org.webrtc.audio.JavaAudioDeviceModule.SamplesReadyCallback(){
+          public void onWebRtcAudioRecordSamplesReady(
+              org.webrtc.audio.JavaAudioDeviceModule.AudioSamples s){
+            if(micOn)cb.onMicLevel(VoiceLogic.rmsLevel(s.getData(),s.getData().length));}})
+        .setPlaybackSamplesReadyCallback(new org.webrtc.audio.JavaAudioDeviceModule.PlaybackSamplesReadyCallback(){
+          public void onWebRtcAudioTrackSamplesReady(
+              org.webrtc.audio.JavaAudioDeviceModule.AudioSamples s){
+            cb.onPeerLevel(VoiceLogic.rmsLevel(s.getData(),s.getData().length));}})
+        .createAudioDeviceModule();
       factory=PeerConnectionFactory.builder()
-        .setAudioDeviceModule(org.webrtc.audio.JavaAudioDeviceModule.builder(ctx).createAudioDeviceModule())
+        .setAudioDeviceModule(adm)
         .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(),true,true))
         .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext()))
         .createPeerConnectionFactory();
@@ -144,11 +165,16 @@ public final class VideoCall {
             +Base64.encodeToString(c.sdp.getBytes(),Base64.URL_SAFE|Base64.NO_WRAP));}
         public void onIceConnectionChange(PeerConnection.IceConnectionState s){
           if(closed)return;
+          iceConnected=s==PeerConnection.IceConnectionState.CONNECTED
+            ||s==PeerConnection.IceConnectionState.COMPLETED;
           if(s==PeerConnection.IceConnectionState.FAILED)
             cb.onFailed("network/NAT blocked direct video");
           else if(s==PeerConnection.IceConnectionState.DISCONNECTED)
             cb.onFailed("video connection dropped");}
         public void onAddTrack(RtpReceiver r,MediaStream[] streams){
+          if(r.track() instanceof AudioTrack){ // opponent voice: play it, full volume
+            AudioTrack at=(AudioTrack)r.track();at.setEnabled(true);at.setVolume(1.0);
+            remoteAudioOn=true;return;}
           if(r.track() instanceof VideoTrack){
             remoteTrackCount++;
             if(remoteTrackCount==1){ // first track = opponent back camera (his room)
@@ -174,17 +200,12 @@ public final class VideoCall {
         public void onTrack(RtpTransceiver t){}
       });
       if(pc==null){cb.onFailed("could not create peer connection");return;}
-      if(micAllowed){try{ // voice chat: mic track exists, muted until toggled on
-          audioSource=factory.createAudioSource(new MediaConstraints());
-          localAudio=factory.createAudioTrack("tagarena-voice",audioSource);
-          localAudio.setEnabled(micStartOn);micOn=micStartOn;micAvailable=true;
-          pc.addTrack(localAudio,Collections.singletonList("tagarena-stream"));
-        }catch(Exception e){micAvailable=false;}}
+      if(micAllowed)addMicTrack(micStartOn);
       backSender=pc.addTrack(localTrack,Collections.singletonList("tagarena-stream"));
       if(frontTrack!=null)
         frontSender=pc.addTrack(frontTrack,Collections.singletonList("tagarena-stream"));
       applyBitrate();
-      if(initiator)createOffer();
+      if(initiatorFlag)createOffer();
     }catch(Exception e){
       cb.onFailed(e.getMessage()==null?"video start failed":e.getMessage());}
   }
@@ -266,6 +287,26 @@ public final class VideoCall {
       cb.onPersonRatio(tot>0?(float)skin/tot:0,totH>0?(float)skinH/totH:0);
     }catch(Exception e){}
   }
+  private MediaConstraints audioConstraints(){
+    MediaConstraints mc=new MediaConstraints();
+    for(String[] kv:VoiceLogic.CONSTRAINTS)
+      mc.optional.add(new MediaConstraints.KeyValuePair(kv[0],kv[1]));
+    return mc;}
+  private boolean addMicTrack(boolean startOn){
+    try{audioSource=factory.createAudioSource(audioConstraints());
+      localAudio=factory.createAudioTrack("tagarena-voice",audioSource);
+      localAudio.setEnabled(startOn);micOn=startOn;micAvailable=true;
+      pc.addTrack(localAudio,Collections.singletonList("tagarena-stream"));
+      return true;
+    }catch(Exception e){micAvailable=false;return false;}}
+  /** v2.7.1: permission granted AFTER call start used to leave mic dead
+      forever ("toggle live room off/on"). Now add the track + renegotiate. */
+  public boolean ensureMic(boolean on){
+    if(closed||pc==null||factory==null)return false;
+    if(localAudio!=null)return setMic(on);
+    if(!addMicTrack(on))return false;
+    createOffer(); // renegotiate; peer answers via existing signalling
+    return true;}
   /** Voice chat toggle: mic only ever on by explicit toggle (consent). */
   public boolean setMic(boolean on){
     if(localAudio==null){micAvailable=false;return false;}

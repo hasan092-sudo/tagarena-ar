@@ -381,7 +381,7 @@ public class TestMain{
       &&UpdateLogic.compareVersions("v2.10.0","2.9.9")>0&&UpdateLogic.compareVersions("3.0","2.9.9")>0);
     check("version compare equal/older",UpdateLogic.compareVersions("2.1.0","v2.1.0")==0
       &&UpdateLogic.compareVersions("2.0.0","2.1.0")<0&&!UpdateLogic.isNewer("2.1.0","2.1.0"));
-    check("current version is 2.5.1",UpdateLogic.CURRENT_VERSION.equals("2.5.1"));
+    check("fallback version is 2.7.1",UpdateLogic.FALLBACK_VERSION.equals("2.7.1"));
     String ghJson="{\"tag_name\":\"v2.6.0\",\"name\":\"TagArena AR v2.6.0\","
       +"\"html_url\":\"https://github.com/hasan092-sudo/tagarena-ar/releases/tag/v2.6.0\","
       +"\"body\":\"New stuff\\n- Faster\\n- Better UI\","
@@ -391,7 +391,7 @@ public class TestMain{
     UpdateLogic.Release rel=UpdateLogic.parseLatest(ghJson);
     check("github release parsed",rel!=null&&rel.version().equals("2.6.0")
       &&rel.apkUrl.endsWith("TagArenaAR-v2.2.apk")&&rel.apkSize==234567
-      &&rel.notes.contains("Better UI")&&UpdateLogic.isNewer(rel.version(),UpdateLogic.CURRENT_VERSION));
+      &&rel.notes.contains("Better UI")&&UpdateLogic.decide(rel.version(),"2.5.1")==UpdateLogic.Decision.UPDATE_AVAILABLE);
     check("github no-apk rejected",UpdateLogic.parseLatest("{\"tag_name\":\"v9.0.0\",\"assets\":[]}")==null);
     check("github garbage rejected",UpdateLogic.parseLatest("not json")==null&&UpdateLogic.parseLatest(null)==null);
     check("short notes capped",UpdateLogic.shortNotes("a\nb\nc\nd\ne",2).contains("…"));
@@ -590,7 +590,7 @@ public class TestMain{
     // bottom-nav UPDATE label readable at every aspect (shrink rule estimate)
     for(float aspect:aspects){
       float cardWU=0.125f*aspect*100f,size=Math.min(3.4f,9.5f*0.34f);
-      float tw="UPDATE v2.5.1".length()*0.58f*size;
+      float tw="UPDATE v2.7.1".length()*0.58f*size;
       if(tw>cardWU*0.92f)size*=cardWU*0.92f/tw;
       check("update label fits readable @"+aspect,size>=2.0f);}
 
@@ -624,8 +624,16 @@ public class TestMain{
     check("opponent dedupe 1v1",ProfileSocial.dedupeOpponentName("hasan","Hasan").equals("Hasan (2)")
       &&ProfileSocial.dedupeOpponentName("hasan","Rahim").equals("Rahim")
       &&ProfileSocial.dedupeOpponentName("hasan","").equals("Opponent"));
-    check("version 2.5.1 for update check",UpdateLogic.CURRENT_VERSION.equals("2.5.1")
-      &&UpdateLogic.isNewer("v2.5.1","2.5.0")&&UpdateLogic.isNewer("v2.5.1","2.3.0"));
+    // v2.7.1 update-loop regression: installed==latest never re-prompts
+    check("update decide older installed",UpdateLogic.decide("v2.7.1","2.7.0")==UpdateLogic.Decision.UPDATE_AVAILABLE
+      &&UpdateLogic.decide("2.7.1","v2.5.1")==UpdateLogic.Decision.UPDATE_AVAILABLE);
+    check("update decide equal is latest",UpdateLogic.decide("v2.7.1","2.7.1")==UpdateLogic.Decision.ALREADY_LATEST
+      &&UpdateLogic.decide("2.7.1","v2.7.1")==UpdateLogic.Decision.ALREADY_LATEST);
+    check("update decide newer installed is latest",UpdateLogic.decide("v2.7.0","2.7.1")==UpdateLogic.Decision.ALREADY_LATEST
+      &&UpdateLogic.decide("v2.6.0","2.7.1")==UpdateLogic.Decision.ALREADY_LATEST);
+    check("update cache expiry",UpdateLogic.cacheFresh(1000,1000+3600000)
+      &&!UpdateLogic.cacheFresh(1000,1000+UpdateLogic.CACHE_TTL_MS)
+      &&!UpdateLogic.cacheFresh(0,5000)&&!UpdateLogic.cacheFresh(9000,5000));
 
     // ---- v2.4 lobby state machine ----
     MatchLobby lb=new MatchLobby();
@@ -1195,6 +1203,34 @@ public class TestMain{
     for(int i=0;i<6;i++)for(int j=i+1;j<6;j++)
       if(SceneLogic.overlap(labSameOut[i],labSameOut[j]))sameOk=false;
     check("v27 six stacked labels resolved",sameOk);
+
+    // ---- v2.7.1 voice state machine / mic truth ----
+    check("voice off",VoiceLogic.state(false,true,true,true,true,false)==VoiceLogic.State.OFF
+      &&!VoiceLogic.micLive(VoiceLogic.State.OFF));
+    check("voice waiting permission",VoiceLogic.state(true,false,false,false,false,false)
+      ==VoiceLogic.State.WAITING_PERMISSION);
+    check("voice on waiting call",VoiceLogic.state(true,true,false,false,false,false)
+      ==VoiceLogic.State.ON_WAITING_CALL);
+    check("voice on connecting not live",VoiceLogic.state(true,true,true,true,false,false)
+      ==VoiceLogic.State.ON_CONNECTING
+      &&!VoiceLogic.micLive(VoiceLogic.State.ON_CONNECTING));
+    check("voice live only when all true",VoiceLogic.state(true,true,true,true,true,false)
+      ==VoiceLogic.State.LIVE&&VoiceLogic.micLive(VoiceLogic.State.LIVE)
+      &&VoiceLogic.label(VoiceLogic.State.LIVE).equals("MIC LIVE"));
+    check("voice failed label retry",VoiceLogic.state(true,true,false,false,false,true)
+      ==VoiceLogic.State.FAILED&&VoiceLogic.label(VoiceLogic.State.FAILED).contains("RETRY"));
+    byte[] silence=new byte[2048];
+    byte[] loud=new byte[2048];for(int i=0;i<loud.length;i+=2){loud[i]=0;loud[i+1]=0x40;}
+    check("mic level silence vs speech",VoiceLogic.rmsLevel(silence,2048)==0f
+      &&VoiceLogic.rmsLevel(loud,2048)>0.5f&&VoiceLogic.speaking(VoiceLogic.rmsLevel(loud,2048))
+      &&!VoiceLogic.speaking(0.05f));
+    check("mic level smooth attack/release",VoiceLogic.smooth(0f,1f)>0.5f
+      &&VoiceLogic.smooth(1f,0f)>0.7f&&VoiceLogic.smooth(0f,0f)==0f);
+    check("voice route speaker vs headset",VoiceLogic.useSpeaker(false,false)
+      &&!VoiceLogic.useSpeaker(true,false)&&!VoiceLogic.useSpeaker(false,true));
+    boolean consOk=VoiceLogic.CONSTRAINTS.length>=3;
+    for(String[] kv:VoiceLogic.CONSTRAINTS)if(!kv[1].equals("true"))consOk=false;
+    check("voice constraints echo/noise/gain",consOk);
     System.out.println("RESULT pass="+pass+" fail="+fail);
     if(fail>0)System.exit(1);
   }

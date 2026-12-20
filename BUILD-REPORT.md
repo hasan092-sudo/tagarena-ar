@@ -1,3 +1,50 @@
+# TagArena AR v2.7.1 — Build Report (2026-12-20)
+
+APK: `TagArenaAR-v2.7.1.apk` — 15,815,726 bytes (~15.1 MB), package
+`com.shahriar.tagarena`, version 2.7.1 (code 13, aapt2 badging verified in
+build.sh), min Android 8.0 (API 26), target API 34, landscape.
+SHA-256: `9ed7845e45822ab38bbab1315f8fb4a8916ff98c6fea835a30fc819a66ddaf42`.
+Same signing certificate as v1.0–v2.7.0 (`b0fa828b…a6e5e`, verified identical
+on v2.7.0/v2.7.1; v2+v3 verify) — installs over v2.7.0 keeping data.
+Keystore/password local only. NOT uploaded to GitHub by the builder — parent
+publishes v2.7.1 and deletes v2.7.0. Old APK/intermediates deleted.
+
+## Shahriar's bugs — root causes + fixes
+1. **Update loop (old version name shown, asked to update again).** Root
+   cause: `UpdateLogic.CURRENT_VERSION` was hardcoded "2.5.1" and never
+   bumped for v2.6/v2.7, so the menu/settings/update screen showed 2.5.1 and
+   the check compared GitHub latest against 2.5.1 forever. Fix: version read
+   from installed PackageInfo (versionName/versionCode) at startup, used
+   everywhere (menu, settings UPDATE label, update screen, User-Agent);
+   `UpdateLogic.decide()`: installed >= latest => "You have the latest
+   version", never re-prompt; manifest + build.sh carry 2.7.1/13 and build
+   fails if APK badging mismatches. Tests: decide table (older/equal/newer,
+   v-prefix), cache expiry.
+2. **Mic not working properly.** Defects found: (a) permission granted after
+   call start left no audio track — mic dead until live-room restart;
+   (b) empty audio constraints, default ADM (no hardware AEC/NS, wrong
+   source); (c) no AudioManager communication mode/speaker routing;
+   (d) remote audio track ignored (not enabled/volume); (e) MIC LIVE could
+   claim live before connection; (f) no speaking indicator or mic test.
+   Fix: `ensureMic()` adds track + renegotiates; VOICE_COMMUNICATION source,
+   hardware AEC/NS, echo/noise/gain constraints; MODE_IN_COMMUNICATION +
+   loudspeaker (headset wins), restored after; remote audio enabled at full
+   volume; `VoiceLogic` state machine drives label/MIC LIVE truthfully;
+   speaking indicators both sides from ADM sample levels; Settings > More
+   Options MIC TEST (5s level meter + plain verdict + retry);
+   MODIFY_AUDIO_SETTINGS permission. Tests: state machine, level RMS,
+   smoothing, routing, constraints.
+
+Tests: 4,837 JVM checks pass, 0 fail (was 4,824); no-dead-options 191
+actions, none missing.
+
+Honest untested: update loop gone + mic end-to-end (permission timing,
+echo, loudspeaker/headset routing, opponent hears you) on Shahriar's phone
++ second phone; mic test verdict on his device. Nothing claimed fixed
+until he confirms.
+
+---
+
 # TagArena AR v2.7.0 — Build Report (2026-12-20)
 
 APK: `TagArenaAR-v2.7.apk` — 15,811,630 bytes (~15.1 MB), package

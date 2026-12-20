@@ -321,3 +321,13 @@ true aspect no stretch, detailed solid hologram soldier (not stick figure), weap
 attached in hands, labels clear of banner/each other, ground-anchored perspective
 scaling for bots/cover/rings, clean HUD. Test orientation math all rotations.
 Ship v2.7.0 same key, only latest; publish, delete v2.6.0.
+
+## v2.7.1 fix 2026-12-20 (Shahriar)
+After updating, app still shows old version name and asks to update again (update loop);
+mic does not work properly. Fix: version shown everywhere from installed package
+versionName/versionCode (single source), update check compares installed vs GitHub
+latest correctly (equal/newer = "latest", never re-prompt), after install-over the new
+version is recognised; audit manifest versionName/versionCode in shipped APK.
+Mic: voice chat end-to-end — permission flow, mic capture/routing, mute/unmute state,
+speaking indicator, echo cancellation, opponent hears you / you hear opponent, clear
+error+retry, mic test in settings. Ship v2.7.1 same key, only latest; publish, delete v2.7.0.
